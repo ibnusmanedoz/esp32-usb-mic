@@ -118,6 +118,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Lightweight ticker that keeps running while the app is paused (screen
+     * off / another app in front): it only keeps the host's playhead synced to
+     * the guest, without touching views. The full [ticker] is resumed in
+     * onResume().
+     */
+    private val bgTicker = object : Runnable {
+        override fun run() {
+            tickPairSync()
+            handler.postDelayed(this, 150)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -205,11 +218,15 @@ class MainActivity : AppCompatActivity() {
             addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
         }
         registerReceiver(usbReceiver, f)
+        handler.removeCallbacks(bgTicker)
         handler.post(ticker)
     }
 
     override fun onPause() {
         handler.removeCallbacks(ticker)
+        // Keep the host→guest playhead sync alive in the background.
+        handler.removeCallbacks(bgTicker)
+        handler.postDelayed(bgTicker, 150)
         try {
             unregisterReceiver(usbReceiver)
         } catch (_: Exception) {
@@ -218,6 +235,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        try {
+            SessionService.stop(this)
+        } catch (_: Exception) {
+        }
         try {
             syncHost?.stop()
         } catch (_: Exception) {
@@ -823,6 +844,11 @@ class MainActivity : AppCompatActivity() {
             }
             else -> tvPairInfo.text = "Solo — this phone plays on its own."
         }
+        if (r == ROLE_SOLO) {
+            SessionService.stop(this)
+        } else {
+            SessionService.start(this, if (r == ROLE_HOST) "Hosting — waiting for guest" else "Guest — not paired")
+        }
         refreshFiles()
     }
 
@@ -859,6 +885,7 @@ class MainActivity : AppCompatActivity() {
                 ui {
                     tvPairInfo.text = "Paired with $guest — this phone controls playback."
                     tvHostCode.text = "Host: $name · code $pairCode\nGuest: $guest connected"
+                    SessionService.start(this@MainActivity, "Host · paired with $guest")
                     val p = pcm
                     if (p != null && p.isReady() && !p.isPlaying()) {
                         pausedPos = p.positionMs()
@@ -876,6 +903,7 @@ class MainActivity : AppCompatActivity() {
                 ui {
                     tvPairInfo.text = "Guest left — waiting for a guest (code $pairCode)."
                     tvHostCode.text = "Host: $name · code $pairCode\nListening on port ${SyncConst.TCP_PORT}"
+                    SessionService.start(this@MainActivity, "Host · waiting for guest")
                     guestReady = false
                     refreshHostTracks()
                 }
@@ -906,6 +934,7 @@ class MainActivity : AppCompatActivity() {
         pairCode = h.code
         syncHost = h
         h.start()
+        SessionService.start(this, "Host · waiting for guest (code $pairCode)")
         tvPairInfo.text = "Host — waiting for a guest to pair (code $pairCode)."
         tvHostCode.text = "Host: $name · code $pairCode\nListening on port ${SyncConst.TCP_PORT}"
     }
@@ -966,10 +995,12 @@ class MainActivity : AppCompatActivity() {
         releasePcm()
         val g = SyncGuest(deviceName(), cacheDir, object : SyncGuest.Listener {
             override fun onStatus(text: String) {
+                SessionService.start(this@MainActivity, "Guest · " + text.take(90))
                 ui { tvGuestStatus.text = text }
             }
 
             override fun onDisconnected(why: String) {
+                SessionService.start(this@MainActivity, "Guest · disconnected: " + why.take(70))
                 ui {
                     releasePcm()
                     btnPlayPause.text = "Play"
@@ -1053,8 +1084,10 @@ class MainActivity : AppCompatActivity() {
         val p = pcm ?: return
         if (role != ROLE_GUEST || !p.isReady()) return
         val dur = p.durationMs()
-        val nowW = System.currentTimeMillis()
-        val behind = (nowW - localWallAt).coerceAtLeast(0)
+        // localWallAt is on THIS phone's elapsedRealtime() clock (SyncGuest
+        // converts the host's wall clock with the ping offset), so compare it
+        // with upNow(), not with System.currentTimeMillis().
+        val behind = (upNow() - localWallAt).coerceAtLeast(0)
         val target = (posMs + behind).coerceAtLeast(0).toInt()
         if (dur > 0 && target >= dur) return
         if (!p.isPlaying()) {
@@ -1070,7 +1103,7 @@ class MainActivity : AppCompatActivity() {
     private fun guestSeek(posMs: Int, localWallAt: Long) {
         val p = pcm ?: return
         if (role != ROLE_GUEST || !p.isReady()) return
-        val delay = (localWallAt - System.currentTimeMillis()).coerceAtLeast(0)
+        val delay = (localWallAt - upNow()).coerceAtLeast(0)
         val target = (posMs + delay).coerceAtLeast(0).toInt()
         if (p.isPlaying() || delay > 0) {
             p.seekTo(target, upNow() + delay)

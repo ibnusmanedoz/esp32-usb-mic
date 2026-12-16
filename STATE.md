@@ -29,6 +29,14 @@ v0.5 + Android app (2026-12-16), commit 7e87f94; CI green: build-firmware 498220
 - guestSeek no longer adds +100 ms to the scheduled start (was making the guest trail the host); the host's C_PLAY_AT lead (~350 ms startUp) is the prep budget.
 - versionCode 4 / 1.3.
 
+## Android app v1.5 — guest clock bug + background session (2026-12-16)
+- FIXED the "guest is silent while host plays" bug: guestSync/guestSeek compared the host's converted timestamp (which is on the GUEST's elapsedRealtime() clock) with System.currentTimeMillis(), so `target` was astronomically large and every sync was dropped by `target >= dur`. Both now use upNow().
+- FIXED SyncGuest clock sync: `rtt <= bestRtt + 2` overflowed with bestRtt = Long.MAX_VALUE, so the first pong was never accepted and offsetMs stayed 0 (every sync off by ~boot time). Also resets bestRtt/offsetMs on each connect().
+- NEW SessionService (foreground, connectedDevice type, low-priority notification): holds a PARTIAL_WAKE_LOCK + WifiManager WIFI_MODE_FULL_HIGH_PERF while role is host/guest. Started from setRole, startHost, guest join/leave, guest status/disconnect, updated as the notification text; stopped in setRole(SOLO) and onDestroy. Manifest gained FOREGROUND_SERVICE_CONNECTED_DEVICE.
+- Activity keeps a lightweight bgTicker running in onPause (only tickPairSync, 150 ms), removed in onResume — host→guest playhead sync no longer stops when the host app is minimised.
+- TCP keepAlive enabled on host and guest sockets.
+- versionCode 6 / 1.5.
+
 ## Android app v1.4 — host owns BOTH files, guest is a remote speaker (2026-12-16)
 - Guest no longer picks its own file (guestLocalSource / guestAutoLoad removed; guest taps only toast). The guest is a pure remote speaker again: it receives what the host sends.
 - Host has two slots: **Speaker A = this phone** (hostTrackName, played by the host's own PcmPlayer) and **Speaker B = guest phone** (guestTrackName/guestTrackSrc, bytes pushed with sendLoad, guest answers sendLoaded). Tapping a file in the host queue / library "Play" opens askHostTarget(): "Speaker A — this phone" / "Speaker B — guest phone".

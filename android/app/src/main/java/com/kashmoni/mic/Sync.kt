@@ -229,6 +229,10 @@ class SyncHost(private val name: String, private val listener: Listener) {
             }
             try {
                 s.tcpNoDelay = true
+                try {
+                    s.keepAlive = true
+                } catch (_: Throwable) {
+                }
                 val l = LineIO(s)
                 val line = l.readLine()
                 if (line == null) {
@@ -398,6 +402,10 @@ class SyncGuest(private val name: String, private val cacheDir: File, private va
                 val s = Socket()
                 s.connect(InetSocketAddress(host, port), 5000)
                 s.tcpNoDelay = true
+                try {
+                    s.keepAlive = true
+                } catch (_: Throwable) {
+                }
                 val l = LineIO(s)
                 l.sendJson(JSONObject().put("t", "join").put("code", code).put("name", name.take(24)))
                 val line = l.readLine()
@@ -414,6 +422,11 @@ class SyncGuest(private val name: String, private val cacheDir: File, private va
                 }
                 sock = s
                 io = l
+                // Fresh clock sync for every connection (a reconnect may be
+                // many minutes later, and a stale offset would be worse than
+                // none).
+                bestRtt = Long.MAX_VALUE
+                offsetMs = 0L
                 running = true
                 listener.onStatus("Connected to ${j.optString("name", host)} — following its playback")
                 Thread({ pingLoop() }, "kmic-guest-ping").start()
@@ -484,7 +497,10 @@ class SyncGuest(private val name: String, private val cacheDir: File, private va
                         val t1 = m.optLong("t1")
                         val t2 = m.optLong("t2")
                         val rtt = (t3 - t0) - (t2 - t1)
-                        if (rtt >= 0 && rtt <= bestRtt + 2) {
+                        // bestRtt starts at Long.MAX_VALUE: adding 2 to it
+                        // overflows, so the very first pong would never be
+                        // accepted and the clock offset would stay 0.
+                        if (rtt >= 0 && (bestRtt == Long.MAX_VALUE || rtt <= bestRtt + 2)) {
                             val off = ((t1 - t0) + (t2 - t3)) / 2
                             // Only trust small round trips: a big one has an
                             // uneven path and would give a bad clock offset.
