@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.hardware.usb.UsbManager
 import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
@@ -146,8 +147,8 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         val f = IntentFilter().apply {
-            addAction(Intent.ACTION_USB_DEVICE_ATTACHED)
-            addAction(Intent.ACTION_USB_DEVICE_DETACHED)
+            addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
+            addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
         }
         registerReceiver(usbReceiver, f)
         handler.post(ticker)
@@ -428,7 +429,7 @@ class MainActivity : AppCompatActivity() {
             if (dur > 0) {
                 sbPlay.max = dur
                 if (!seeking) sbPlay.progress = pos
-                tvTime.text = fmt(pos) + " / " + fmt(dur)
+                tvTime.text = fmt(pos.toLong()) + " / " + fmt(dur.toLong())
             }
             val dev = p.routedDevice
             if (dev != null && dev.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
@@ -622,7 +623,7 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun fmt(ms: Int): String {
+    private fun fmt(ms: Long): String {
         val s = ms / 1000
         return String.format(Locale.US, "%d:%02d", s / 60, s % 60)
     }
