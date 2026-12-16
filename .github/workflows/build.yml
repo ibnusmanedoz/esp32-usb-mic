@@ -1,0 +1,26 @@
+name: build-firmware
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: espressif/idf:release-v5.4
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build firmware
+        run: |
+          . /opt/esp/idf/export.sh
+          idf.py set-target esp32s3
+          idf.py build
+          idf.py merge-bin -o esp32-usb-mic.bin
+          ls -l build/esp32-usb-mic.bin
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: esp32-usb-mic
+          path: build/esp32-usb-mic.bin
