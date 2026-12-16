@@ -1,7 +1,7 @@
 # Name,   Type, SubType, Offset,   Size,     Flags
-# 8 MB layout. On a 16 MB module you can grow "storage" to 0xBE0000
-# (and set CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y in sdkconfig.defaults).
+# 16 MB layout: the module in use has 16 MB flash, storage = 0xBE0000 (~11.9 MB SPIFS)
+# (CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y in sdkconfig.defaults).
 nvs,      data, nvs,     0x9000,   0x4000,
 phy_init, data, phy,     0xd000,   0x1000,
 factory,  app,  factory, 0x10000,  0x200000,
-storage,  data, spiffs,  0x210000, 0x5E0000,
+storage,  data, spiffs,  0x210000, 0xBE0000,

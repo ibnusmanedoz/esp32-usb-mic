@@ -13,6 +13,13 @@
  *   .mp3  - 48 kHz mono MPEG layer 3, decoded on the fly by minimp3 (~12x
  *           smaller than WAV, so a long recording fits in flash)
  *
+ * Phone audio (v0.5): the board also enumerates a USB Audio Class *speaker*
+ * (host -> device, OUT endpoint). Anything the phone plays to it is
+ * downmixed to mono and pushed into the same FIFO, so the phone can play any
+ * file it likes and the mic "hears" it. Phone audio wins over the flash
+ * track; when the phone stops sending (0.4 s of silence) the flash track
+ * takes over again from the start.
+ *
  * Control: BOOT button (GPIO0) short press = next track, long press = pause/resume.
  *          Serial console (UART port): help / list / next / prev / play N / pause / resume / status
  */
@@ -27,6 +34,7 @@
 #include "esp_err.h"
 #include "esp_log.h"
 #include "esp_spiffs.h"
+#include "esp_timer.h"
 #include "driver/gpio.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -61,6 +69,18 @@ static int s_track_count;
 static volatile int s_track = -1;       /* current track index, -1 = none */
 static volatile bool s_playing;
 static StreamBufferHandle_t s_fifo;
+
+/* Phone audio arriving on the UAC speaker endpoint takes priority over flash */
+#define SPK_CHANNELS         CONFIG_UAC_SPEAKER_CHANNEL_NUM
+#define USB_AUDIO_GAP_US     400000     /* phone audio "has stopped" after 400 ms */
+static volatile int64_t s_usb_last_us;
+static int16_t s_mono_buf[CHUNK_BYTES / 2];
+
+static bool usb_stream_active(void)
+{
+    int64_t last = s_usb_last_us;
+    return last != 0 && (esp_timer_get_time() - last) < USB_AUDIO_GAP_US;
+}
 
 /* ------------------------------------------------------------------ storage */
 
@@ -231,6 +251,34 @@ static esp_err_t uac_mic_cb(uint8_t *buf, size_t len, size_t *bytes_read, void *
     return ESP_OK;
 }
 
+/* Called by the UAC driver with each block the phone plays to the speaker
+ * endpoint. Downmix to mono and push into the mic FIFO; never block here
+ * (spk task), so drop the overflow if the FIFO is full. */
+static esp_err_t uac_spk_cb(uint8_t *buf, size_t len, void *cb_ctx)
+{
+    const int16_t *pcm = (const int16_t *)buf;
+    size_t frames = len / (SPK_CHANNELS * sizeof(int16_t));
+    if (frames > sizeof(s_mono_buf) / sizeof(s_mono_buf[0])) {
+        frames = sizeof(s_mono_buf) / sizeof(s_mono_buf[0]);
+    }
+    if (SPK_CHANNELS == 1) {
+        memcpy(s_mono_buf, pcm, frames * sizeof(int16_t));
+    } else {
+        for (size_t i = 0; i < frames; i++) {
+            int32_t v = 0;
+            for (int c = 0; c < SPK_CHANNELS; c++) {
+                v += pcm[i * SPK_CHANNELS + c];
+            }
+            s_mono_buf[i] = (int16_t)(v / SPK_CHANNELS);
+        }
+    }
+    if (frames > 0) {
+        s_usb_last_us = esp_timer_get_time();
+        xStreamBufferSend(s_fifo, s_mono_buf, frames * sizeof(int16_t), 0);
+    }
+    return ESP_OK;
+}
+
 /* ------------------------------------------------------------------ tasks */
 
 /* ------------------------------------------------------------------ mp3 */
@@ -336,7 +384,7 @@ static int mp3_next_block(FILE *f, mp3_stream_t *m)
 static bool push_chunk(const uint8_t *buf, int idx)
 {
     size_t sent = 0;
-    while (sent < CHUNK_BYTES && s_playing && s_track == idx) {
+    while (sent < CHUNK_BYTES && s_playing && s_track == idx && !usb_stream_active()) {
         sent += xStreamBufferSend(s_fifo, buf + sent, CHUNK_BYTES - sent, pdMS_TO_TICKS(20));
     }
     return sent == CHUNK_BYTES;
@@ -393,6 +441,12 @@ static void player_task(void *arg)
 
     for (;;) {
         int idx = s_track;
+        if (usb_stream_active()) {
+            /* The phone is playing its own audio: stay off the FIFO. When it
+             * stops we come back here and restart the flash track. */
+            vTaskDelay(pdMS_TO_TICKS(20));
+            continue;
+        }
         if (!s_playing || idx < 0 || idx >= s_track_count) {
             vTaskDelay(pdMS_TO_TICKS(20));
             continue;
@@ -584,7 +638,7 @@ void app_main(void)
 
     uac_device_config_t cfg = {
         .skip_tinyusb_init = false,
-        .output_cb = NULL,          /* mic only: no speaker interface */
+        .output_cb = uac_spk_cb,    /* phone audio in -> same FIFO as mic */
         .input_cb = uac_mic_cb,
         .set_mute_cb = NULL,
         .set_volume_cb = NULL,
