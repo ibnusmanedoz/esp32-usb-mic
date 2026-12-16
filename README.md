@@ -1,13 +1,13 @@
 # esp32-usb-mic
 
-ESP32-S3 firmware that turns the board into a **USB microphone** (USB Audio Class device, mic only) and streams WAV files from flash into it. Plug the board into a phone (or PC), start recording on the phone, and the phone records the WAV as if it were live microphone audio.
+ESP32-S3 firmware that turns the board into a **USB microphone** (USB Audio Class device, mic only) and streams WAV/MP3 files from flash into it. Plug the board into a phone (or PC), start recording on the phone, and the phone records the WAV as if it were live microphone audio.
 
 Built on ESP-IDF with Espressif's `usb_device_uac` component (TinyUSB). The whole loop (edit audio -> cloud build -> flash from the phone) runs without a PC; see "Build in the cloud" and "Flash from the phone".
 
 ## How it works
 
 ```
-main/audio/*.wav  ->  SPIFFS "storage" partition
+main/audio/*.wav|*.mp3  ->  SPIFFS "storage" partition (+ minimp3 decoder for mp3)
         |  player task (keeps a 250 ms FIFO topped up)
         v
    UAC mic callback (10 ms = 960 bytes @ 48 kHz mono 16-bit)  ->  TinyUSB  ->  USB-C  ->  phone
@@ -26,23 +26,31 @@ The player only advances while the host is pulling audio, so the track starts fr
 
 ## Audio files
 
-Put `.wav` files in `main/audio/`. They must be **PCM, mono, 16-bit, 48000 Hz** (or whatever you set `CONFIG_UAC_SAMPLE_RATE` to).
+Put `.wav` or `.mp3` files in `main/audio/`. They play in alphabetical order; the first one starts on power-up.
+
+**WAV** - PCM, mono, 16-bit, 48000 Hz (or whatever you set `CONFIG_UAC_SAMPLE_RATE` to): 96 kB/s, only good for short clips.
+**MP3** - mono, 48000 Hz, 40 kbps (default): 5 kB/s, **~12x smaller**; decoded on the fly by `minimp3` (`main/minimp3.c`, CC0) and output at 48 kHz, so the phone still sees a 48 kHz mic.
 
 ```bash
-tools/prep_audio.sh song.mp3            # -> main/audio/song.wav (48 kHz mono 16-bit)
-tools/prep_audio.sh -r 16000 clip.mp3   # smaller files, set CONFIG_UAC_SAMPLE_RATE=16000 to match
+tools/prep_audio.sh clip.mp3                 # -> main/audio/clip.wav  (48 kHz mono 16-bit PCM)
+tools/prep_audio.sh -m 40k long.mp3          # -> main/audio/long.mp3  (48 kHz mono MP3, 5 kB/s)
+tools/prep_audio.sh -r 16000 clip.mp3        # small WAV, set CONFIG_UAC_SAMPLE_RATE=16000 to match
 ```
 
-The script needs `ffmpeg` (on the phone: `pkg install ffmpeg` in Termux). Files are packed into the `storage` partition at build time, so adding audio = rebuild + flash (no separate upload step).
+The script needs `ffmpeg` (on the phone: `pkg install ffmpeg`; `-m` needs libmp3lame). Files are packed into the `storage` partition at build time, so adding audio = rebuild + flash (no separate upload step).
 
-Capacity in the default 8 MB partition layout (3.9 MB storage):
+Capacity in the default 8 MB partition layout (`storage` = `0x5E0000`, about 6.1 MB usable):
 
-| Sample rate | Size per second | Audio that fits |
+| Format | Size per second | Audio that fits |
 |---|---|---|
-| 48 kHz | 96 kB/s | ~40 s |
-| 16 kHz | 32 kB/s | ~120 s |
+| WAV 48 kHz | 96 kB/s | ~60 s |
+| WAV 16 kHz | 32 kB/s | ~3 min |
+| MP3 48 kHz mono 40 kbps | 5 kB/s | **~19 min** |
+| MP3 48 kHz mono 32 kbps | 4 kB/s | ~24 min |
 
-On a 16 MB module, grow `storage` to `0xBE0000` in `partitions.csv` (12 MB) and set `CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y` in `sdkconfig.defaults` -> ~2 min at 48 kHz or ~6 min at 16 kHz. Check your module: `idf.py flash` prints "Detected flash size" (or run `esptool.py flash_id`).
+(The current `main/audio/` holds `00_college_conversation.mp3`, 16 min 25 s, 4.9 MB.) On a 16 MB module, grow `storage` to `0xBE0000` in `partitions.csv` and set `CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y` in `sdkconfig.defaults` for double the room. Check your module: `idf.py flash` prints "Detected flash size" (or run `esptool.py flash_id`).
+
+An MP3 must be **48 kHz** (the firmware rejects other rates with a log message) and mono is recommended (stereo files are downmixed to mono).
 
 ## Build in the cloud (no PC needed)
 
@@ -70,7 +78,7 @@ PC alternative: `idf.py -p /dev/ttyUSB0 flash monitor` on the **UART port**, or 
 ## Using it
 
 1. Plug the board's **native USB port** into the phone with a USB-C cable.
-2. The board boots, shows up as "ESP32-S3 Mic" and starts looping `01_hello.wav` as soon as an app records from it.
+2. The board boots, shows up as "ESP32-S3 Mic" and starts looping the first track (`00_college_conversation.mp3`) as soon as an app records from it.
 3. On the phone, open a recorder app (or any app that records audio), make sure its input is the USB mic if it lets you pick, and record. You should hear the TTS test clip.
 
 Controls:
@@ -88,7 +96,6 @@ Controls:
 
 ## Not done yet (next steps)
 
-- On-device MP3 decoding (minimp3) - for now convert with `prep_audio.sh`.
 - Uploading new audio over Wi-Fi or USB instead of rebuilding.
 - Auto-advance through the playlist instead of looping one track.
 - Status LED (WS2812 on GPIO48 on many S3 boards).

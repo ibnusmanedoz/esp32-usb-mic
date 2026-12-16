@@ -1,5 +1,5 @@
 /*
- * ESP32-S3 "USB microphone" that plays WAV files stored in flash.
+ * ESP32-S3 "USB microphone" that plays WAV/MP3 files stored in flash.
  *
  * The board enumerates as a USB Audio Class device with a single capture
  * (microphone) channel. A player task streams the current WAV (PCM 16-bit
@@ -7,8 +7,11 @@
  * drains that FIFO at exactly the rate the USB host is recording at, so the
  * phone just "hears" the file as live microphone audio.
  *
- * Audio files: 48 kHz (or CONFIG_UAC_SAMPLE_RATE) mono 16-bit PCM .wav files
- * in main/audio/, packed into the "storage" SPIFFS partition at build time.
+ * Audio files in main/audio/, packed into the "storage" SPIFFS partition at
+ * build time:
+ *   .wav  - 48 kHz (or CONFIG_UAC_SAMPLE_RATE) mono 16-bit PCM (uncompressed)
+ *   .mp3  - 48 kHz mono MPEG layer 3, decoded on the fly by minimp3 (~12x
+ *           smaller than WAV, so a long recording fits in flash)
  *
  * Control: BOOT button (GPIO0) short press = next track, long press = pause/resume.
  *          Serial console (UART port): help / list / next / prev / play N / pause / resume / status
@@ -29,6 +32,7 @@
 #include "freertos/task.h"
 #include "freertos/stream_buffer.h"
 #include "usb_device_uac.h"
+#include "minimp3.h"
 
 static const char *TAG = "usbmic";
 
@@ -77,7 +81,8 @@ static void scan_tracks(void)
     while ((e = readdir(d)) != NULL) {
         const char *n = e->d_name;
         size_t l = strlen(n);
-        if (l < 5 || l >= NAME_LEN || strcasecmp(n + l - 4, ".wav") != 0) {
+        if (l < 5 || l >= NAME_LEN ||
+            (strcasecmp(n + l - 4, ".wav") != 0 && strcasecmp(n + l - 4, ".mp3") != 0)) {
             continue;
         }
         if (s_track_count >= MAX_TRACKS) {
@@ -94,7 +99,7 @@ static void scan_tracks(void)
         ESP_LOGI(TAG, "track %d: %s", i + 1, s_names[i]);
     }
     if (s_track_count == 0) {
-        ESP_LOGW(TAG, "no .wav files in %s - flash the storage image (idf.py flash)", SPIFFS_BASE);
+        ESP_LOGW(TAG, "no .wav/.mp3 files in %s - flash the storage image (idf.py flash)", SPIFFS_BASE);
     }
 }
 
@@ -228,13 +233,159 @@ static esp_err_t uac_mic_cb(uint8_t *buf, size_t len, size_t *bytes_read, void *
 
 /* ------------------------------------------------------------------ tasks */
 
+/* ------------------------------------------------------------------ mp3 */
+
+#define MP3_BUF 4096        /* input staging buffer (> one max-size mp3 frame) */
+
+typedef struct {
+    mp3dec_t            dec;
+    mp3dec_frame_info_t info;
+    int16_t             pcm[MINIMP3_MAX_SAMPLES_PER_FRAME];
+    uint8_t             in[MP3_BUF];
+    size_t              in_len;     /* bytes currently in in[] */
+    int                 pcm_pos;    /* mono samples already handed out of pcm[] */
+    int                 pcm_len;    /* mono samples in pcm[] */
+    bool                eof;
+    bool                started;    /* first decoded frame seen */
+} mp3_stream_t;
+
+static void mp3_reset(FILE *f, mp3_stream_t *m)
+{
+    mp3dec_init(&m->dec);
+    m->in_len = 0;
+    m->pcm_pos = 0;
+    m->pcm_len = 0;
+    m->eof = false;
+    m->started = false;
+    fseek(f, 0, SEEK_SET);
+}
+
+/* Decode the next block of mono PCM into m->pcm (m->pcm_len samples, m->pcm_pos = 0).
+ * Returns the sample count, 0 at end of file, -1 on an unsupported stream. */
+static int mp3_next_block(FILE *f, mp3_stream_t *m)
+{
+    for (;;) {
+        if (m->in_len == 0) {
+            if (m->eof) {
+                return 0;
+            }
+            size_t n = fread(m->in, 1, MP3_BUF, f);
+            if (n == 0) {
+                m->eof = true;
+                return 0;
+            }
+            m->in_len = n;
+        }
+
+        int samples = mp3dec_decode_frame(&m->dec, m->in, (int)m->in_len, m->pcm, &m->info);
+        int used = m->info.frame_bytes;
+
+        if (used <= 0) {
+            /* Need more bytes to complete a frame. If the buffer is full and no
+             * frame was found, drop everything except the last 3 bytes (a sync
+             * word can straddle the buffer boundary) and read more. */
+            if (m->in_len >= MP3_BUF) {
+                memmove(m->in, m->in + m->in_len - 3, 3);
+                m->in_len = 3;
+            }
+            if (m->eof) {
+                return 0;
+            }
+            size_t n = fread(m->in + m->in_len, 1, MP3_BUF - m->in_len, f);
+            if (n == 0) {
+                m->eof = true;
+                return 0;
+            }
+            m->in_len += n;
+            continue;
+        }
+
+        if ((size_t)used > m->in_len) {
+            used = (int)m->in_len;
+        }
+        memmove(m->in, m->in + used, m->in_len - used);
+        m->in_len -= used;
+
+        if (samples <= 0) {
+            continue;                   /* junk skipped or a non-audio frame */
+        }
+
+        if (!m->started) {
+            m->started = true;
+            ESP_LOGI(TAG, "mp3 stream: %d Hz, %d ch, %d kbps", m->info.hz, m->info.channels, m->info.bitrate_kbps);
+            if (m->info.hz != UAC_RATE) {
+                ESP_LOGE(TAG, "mp3 must be %d Hz (this one is %d Hz) - convert with tools/prep_audio.sh -m 40k",
+                         UAC_RATE, m->info.hz);
+                return -1;
+            }
+        }
+        if (m->info.channels == 2) {
+            for (int i = 0; i < samples; i++) {
+                m->pcm[i] = (int16_t)(((int)m->pcm[2 * i] + (int)m->pcm[2 * i + 1]) / 2);
+            }
+        }
+        m->pcm_pos = 0;
+        m->pcm_len = samples;
+        return samples;
+    }
+}
+
+/* Push one CHUNK_BYTES block to the FIFO (blocks with a short timeout while the
+ * FIFO is full, i.e. while the host is not recording, so pause/track change
+ * stays responsive). Returns false if playback was paused or the track changed. */
+static bool push_chunk(const uint8_t *buf, int idx)
+{
+    size_t sent = 0;
+    while (sent < CHUNK_BYTES && s_playing && s_track == idx) {
+        sent += xStreamBufferSend(s_fifo, buf + sent, CHUNK_BYTES - sent, pdMS_TO_TICKS(20));
+    }
+    return sent == CHUNK_BYTES;
+}
+
+/* Loops the current mp3 track into the FIFO until paused or the track changes. */
+static void play_mp3(FILE *f, int idx, uint8_t *chunk, mp3_stream_t *m)
+{
+    int16_t *dst = (int16_t *)chunk;
+    const size_t need = CHUNK_BYTES / 2;            /* samples per chunk */
+
+    mp3_reset(f, m);
+    xStreamBufferReset(s_fifo);                     /* we are the only writer */
+
+    while (s_playing && s_track == idx) {
+        size_t got = 0;
+        while (got < need) {
+            if (m->pcm_pos >= m->pcm_len) {
+                int n = mp3_next_block(f, m);
+                if (n < 0) {
+                    return;
+                }
+                if (n == 0) {
+                    mp3_reset(f, m);                /* end of file: loop the track */
+                    continue;
+                }
+            }
+            size_t take = (size_t)(m->pcm_len - m->pcm_pos);
+            if (take > need - got) {
+                take = need - got;
+            }
+            memcpy(dst + got, m->pcm + m->pcm_pos, take * sizeof(int16_t));
+            m->pcm_pos += (int)take;
+            got += take;
+        }
+        if (!push_chunk(chunk, idx)) {
+            break;
+        }
+    }
+}
+
 /* Reads the current track and keeps the FIFO topped up. It only advances when
  * the host is actually recording (the FIFO drains), so the phone hears the
  * track from the beginning no matter when it starts recording. */
 static void player_task(void *arg)
 {
     uint8_t *chunk = malloc(CHUNK_BYTES);
-    if (chunk == NULL) {
+    mp3_stream_t *mp3 = malloc(sizeof(mp3_stream_t));
+    if (chunk == NULL || mp3 == NULL) {
         ESP_LOGE(TAG, "out of memory");
         vTaskDelete(NULL);
         return;
@@ -257,35 +408,40 @@ static void player_task(void *arg)
             continue;
         }
 
-        wav_info_t w;
-        if (!wav_check(f, &w)) {
-            ESP_LOGE(TAG, "skipping %s", s_names[idx]);
-            fclose(f);
-            s_playing = false;
-            vTaskDelay(pdMS_TO_TICKS(200));
-            continue;
-        }
+        size_t nl = strlen(s_names[idx]);
+        bool is_mp3 = (nl >= 4 && strcasecmp(s_names[idx] + nl - 4, ".mp3") == 0);
 
-        /* We are the only writer, so resetting the FIFO here is safe. */
-        xStreamBufferReset(s_fifo);
-        fseek(f, (long)w.data_off, SEEK_SET);
-        ESP_LOGI(TAG, "playing %s (%lu ms, loops)", s_names[idx], (unsigned long)(w.data_len / BYTES_PER_MS));
-
-        while (s_playing && s_track == idx) {
-            size_t got = 0;
-            while (got < CHUNK_BYTES) {
-                size_t n = fread(chunk + got, 1, CHUNK_BYTES - got, f);
-                if (n == 0) {
-                    fseek(f, (long)w.data_off, SEEK_SET);   /* loop the track */
-                    continue;
-                }
-                got += n;
+        if (is_mp3) {
+            ESP_LOGI(TAG, "playing %s (mp3, loops)", s_names[idx]);
+            play_mp3(f, idx, chunk, mp3);
+        } else {
+            wav_info_t w;
+            if (!wav_check(f, &w)) {
+                ESP_LOGE(TAG, "skipping %s", s_names[idx]);
+                fclose(f);
+                s_playing = false;
+                vTaskDelay(pdMS_TO_TICKS(200));
+                continue;
             }
-            /* Blocks (with a short timeout so pause/track change stays responsive)
-             * while the FIFO is full, i.e. while the host is not recording. */
-            size_t sent = 0;
-            while (sent < CHUNK_BYTES && s_playing && s_track == idx) {
-                sent += xStreamBufferSend(s_fifo, chunk + sent, CHUNK_BYTES - sent, pdMS_TO_TICKS(20));
+
+            /* We are the only writer, so resetting the FIFO here is safe. */
+            xStreamBufferReset(s_fifo);
+            fseek(f, (long)w.data_off, SEEK_SET);
+            ESP_LOGI(TAG, "playing %s (%lu ms, loops)", s_names[idx], (unsigned long)(w.data_len / BYTES_PER_MS));
+
+            while (s_playing && s_track == idx) {
+                size_t got = 0;
+                while (got < CHUNK_BYTES) {
+                    size_t n = fread(chunk + got, 1, CHUNK_BYTES - got, f);
+                    if (n == 0) {
+                        fseek(f, (long)w.data_off, SEEK_SET);   /* loop the track */
+                        continue;
+                    }
+                    got += n;
+                }
+                if (!push_chunk(chunk, idx)) {
+                    break;
+                }
             }
         }
         fclose(f);
