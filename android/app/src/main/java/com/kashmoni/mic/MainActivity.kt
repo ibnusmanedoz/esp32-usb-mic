@@ -391,7 +391,7 @@ class MainActivity : AppCompatActivity() {
     private fun playIndex(i: Int) {
         if (i !in queue.indices) return
         if (role == ROLE_GUEST) {
-            Toast.makeText(this, "You are the guest — the host controls playback", Toast.LENGTH_SHORT).show()
+            guestLocalSource(queue[i].first, queue[i].second)
             return
         }
         if (role == ROLE_HOST) {
@@ -649,7 +649,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun playLibrary(f: File) {
         if (role == ROLE_GUEST) {
-            Toast.makeText(this, "You are the guest — the host controls playback", Toast.LENGTH_SHORT).show()
+            guestLocalSource(f.name, f.absolutePath)
             return
         }
         try {
@@ -848,10 +848,8 @@ class MainActivity : AppCompatActivity() {
                     tvPairInfo.text = "Paired with $guest — this phone controls playback."
                     tvHostCode.text = "Host: $name · code $pairCode\nGuest: $guest connected"
                     val p = pcm
-                    val b = hostBytes
-                    if (p != null && p.isReady() && b != null) {
-                        val hn = hostTrackName
-                        syncExec.execute { syncHost?.sendLoad(hn, b) }
+                    if (p != null && p.isReady() && !p.isPlaying()) {
+                        pausedPos = p.positionMs()
                     }
                 }
             }
@@ -864,7 +862,18 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onGuestReady(durMs: Int) {
-                ui { startHostPlayback() }
+                ui {
+                    val p = pcm
+                    val h = syncHost
+                    if (p != null && p.isReady() && p.isPlaying() && h != null) {
+                        val pos = p.positionMs()
+                        val w = System.currentTimeMillis() + 300
+                        syncExec.execute { h.sendSeek(pos, w) }
+                        tvNow.text = "Playing on both: " + hostTrackName
+                    } else {
+                        startHostPlayback()
+                    }
+                }
             }
 
             override fun onGuestError(why: String) {
@@ -1076,32 +1085,13 @@ class MainActivity : AppCompatActivity() {
         btnPlayPause.isEnabled = false
         btnPlayStop.isEnabled = true
         refreshFiles()
-        syncExec.execute {
-            val bytes = try {
-                if (src.startsWith("/")) File(src).readBytes()
-                else contentResolver.openInputStream(Uri.parse(src))?.use { it.readBytes() }
-            } catch (_: Throwable) {
-                null
-            }
-            handler.post {
+        handler.post {
                 if (role != ROLE_HOST || curIndex != idx || hostTrackName != name) return@post
-                if (bytes == null) {
-                    tvNow.text = "Cannot read: $name"
-                    btnPlayStop.isEnabled = false
-                    return@post
-                }
-                hostBytes = bytes
                 val p = newPcm()
                 p.onReady = { _ ->
                     if (role == ROLE_HOST && hostTrackName == name) {
                         btnPlayPause.isEnabled = true
-                        val h = syncHost
-                        if (h != null && h.hasGuest) {
-                            tvNow.text = "Sending to guest: $name"
-                            syncExec.execute { h.sendLoad(name, bytes) }
-                        } else {
-                            startHostPlayback()
-                        }
+                        startHostPlayback()
                     }
                 }
                 p.onFinished = {
@@ -1116,8 +1106,40 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 p.prepare(src)
+        }
+    }
+
+    /** Guest: load a file of its own (content uri or path) and tell the host we are ready. */
+    private fun guestLocalSource(name: String, src: String) {
+        if (role != ROLE_GUEST) return
+        releasePcm()
+        curIndex = -1
+        hostTrackName = name
+        pausedPos = 0
+        tvNow.text = "Loading: $name"
+        btnPlayPause.text = "Play"
+        btnPlayPause.isEnabled = false
+        btnPlayStop.isEnabled = true
+        val p = newPcm()
+        p.onReady = { dur ->
+            if (role == ROLE_GUEST && hostTrackName == name) {
+                tvNow.text = "Paired · ready: $name"
+                val g = syncGuest
+                if (g != null) {
+                    syncExec.execute { g.sendLoaded(dur) }
+                }
             }
         }
+        p.onFinished = { }
+        p.onError = { e ->
+            if (role == ROLE_GUEST && hostTrackName == name) {
+                tvNow.text = "Cannot play: $name ($e)"
+                btnPlayStop.isEnabled = false
+                val g = syncGuest
+                if (g != null) syncExec.execute { g.sendError(e) }
+            }
+        }
+        p.prepare(src)
     }
 
     private fun startHostPlayback() {

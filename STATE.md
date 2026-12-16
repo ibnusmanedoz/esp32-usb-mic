@@ -18,6 +18,12 @@ v0.5 + Android app (2026-12-16), commit 7e87f94; CI green: build-firmware 498220
 - Signing: app/build.gradle reads KEYSTORE_B64/KEYSTORE_PASSWORD/KEY_ALIAS/KEY_PASSWORD env (empty -> falls back to committed android/signing.jks + signing.properties). Token is fine-grained without secrets:write (403), so the keystore+passwords are committed in this private repo — move to repo secrets and delete once token allows.
 - v0.4 history: player_task stack 4->24 KB fixed minimp3 scratch overflow; USBAudio 303A:8000 enumerated and recorded successfully.
 
+## Android app v1.2 — each phone plays its OWN file (2026-12-16)
+- Pairing no longer transfers audio: the host used to push its file bytes to the guest (sendLoad). Removed — host prepares its file locally (startNetSource, no byte read), guest prepares its own file locally (guestLocalSource in MainActivity, called from playIndex / playLibrary when role==ROLE_GUEST) and answers "loaded" (sendLoaded dur) when ready.
+- Transport is still shared: host play/pause/seek/stop + "sync" ticks drive the guest. On guest ready while the host is already playing, host sends sendSeek(positionMs, now+300ms) so the guest joins at the right spot. PcmPlayer durationMs is now per-phone; tracks may differ in length.
+- Guest UI: tapping a file in the guest's own queue/library loads it (no more "the host controls playback" toast for file selection; transport buttons still refuse).
+- Sync.kt: header comment updated; "load"/onLoad path kept but dormant. hostBytes field unused now (cleanup later).
+
 ## Facts / gotchas
 - SPIFFS usable is only ~91% of the partition; `tools/audio_check.sh` is the fast local check (reproduced the CI SpiffsFullError locally).
 - NEVER name the merge-bin output like the app (esp32-usb-mic.bin): esptool truncates it -> bootloader at 0x10000 -> unbootable. Workflow asserts app != bootloader at 0x10000.

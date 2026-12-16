@@ -20,11 +20,12 @@ import kotlin.random.Random
 /**
  * Wi-Fi pairing between two phones running this app.
  *
- * One phone hosts (it owns playback and the UI controls), the other joins.
- * Both play the same file through [PcmPlayer]; the host sends the file once
- * and then only small JSON lines ("sync": the playhead is at pos at this
- * host clock time) so the guest can line up its own AudioTrack and stay in
- * step. The guest measures the clock difference with ping/pong (NTP style).
+ * One phone hosts (it owns the transport controls), the other joins.
+ * Each phone plays its OWN local file through [PcmPlayer]; nothing but small
+ * JSON lines go over the wire ("sync": the playhead is at pos at this host
+ * clock time) so the guest can line up its own AudioTrack and stay in step.
+ * The legacy "load" path (host pushing the file bytes) is still parsed but
+ * no longer used. The guest measures the clock difference with ping/pong (NTP style).
  *
  * Wire format: one JSON object per line, UTF-8, '\n' terminated. A "load"
  * line is followed by exactly `size` raw bytes of the file.
