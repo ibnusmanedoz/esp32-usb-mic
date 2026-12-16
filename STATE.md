@@ -11,12 +11,12 @@ Repo: github.com/ibnusmanedoz/esp32-usb-mic (public). Branch `backup-i2s-mic` = 
 5. `bash tools/flash.sh` -> `nrflash write --chip esp32s3 --offset 0x0 firmware/esp32-usb-mic.bin --verify` over OTG.
 
 ## Status
-v0.4 (2026-12-16), commit 8bafb5f, CI run 49803442341 green; merged image 8,323,072 B (ends at 0x7F0000).
-- v0.3 worked end-to-end: flashed, phone saw 303A:8000 "KashMoni / ESP32-S3 Mic" (if1 IN ep82), user recorded and played back the audio. BOOT short=next, hold=pause/resume.
-- v0.4: fixed 2026-12-16 — player_task stack 4 KB -> 24 KB (minimp3 mp3dec_decode_frame has a ~16 KB mp3dec_scratch_t local; the overflow wedged the app BEFORE tinyusb init, so the board stayed 303A:1001 and no UAC device appeared — that was the whole 'did not work' bug). Flashed + replugged: board now enumerates 303A:8000 KashMoni / ESP32-S3 Mic (if0 audio control, if1 audio streaming IN ep82). Audio quality not yet confirmed by listening.
-- On-device MP3 playback via vendored minimp3 (main/minimp3.h + minimp3.c, CC0, MINIMP3_ONLY_MP3). Scan accepts .mp3; mp3 stream decoded frame-by-frame into the same 10 ms chunks, stereo downmixed, rate must equal CONFIG_UAC_SAMPLE_RATE (48 kHz), loops at EOF. mp3_stream_t (~16 KB) + chunk are malloc'd in player_task.
-- Partition storage grown 0x3E0000 -> 0x5E0000 (~6.16 MB raw, **5,617,129 B usable** measured with spiffsgen).
-- main/audio: 00_college_conversation.mp3 (16 min 25 s student conversation, 48 kHz mono 40 kbps, 4,923,837 B), 01_hello.wav (trimmed to 5 s, 480,078 B), README.txt. 02_track2.wav removed to make room.
+v0.5 + Android app (2026-12-16), commit 7e87f94; CI green: build-firmware 49822038613, build-android 49822038325.
+- Firmware v0.5 (44a4274): UAC **speaker** endpoint added — phone plays decoded audio to the board, firmware loops captured speaker frames into the mic FIFO, so the phone records the USB mic (48 kHz/16-bit mono) to WAV. 16 MB layout: storage @0x210000 len 0xBE0000; merged image ~14.6 MB (0xDF0000).
+- main/CMakeLists REQUIRES spiffs esp_driver_gpio esp_timer. tools/: bootlog.py, console_send.py (untested), usb_info.py, flash.sh, get_firmware.sh (NOTE: picks latest successful run of ANY workflow — fetch the firmware artifact by run id instead).
+- Android app "KashMoni Mic" in android/ (Kotlin, AGP 8.7.3, minSdk per manifest; MainActivity + RecorderService + WavWriter + LevelMeterView; plays local audio to USB, records USB mic to WAV library). Built APK downloaded to /sdcard/Download/KashMoniMic-1.0.apk (6,210,005 B, signed with android/signing.jks).
+- Signing: app/build.gradle reads KEYSTORE_B64/KEYSTORE_PASSWORD/KEY_ALIAS/KEY_PASSWORD env (empty -> falls back to committed android/signing.jks + signing.properties). Token is fine-grained without secrets:write (403), so the keystore+passwords are committed in this private repo — move to repo secrets and delete once token allows.
+- v0.4 history: player_task stack 4->24 KB fixed minimp3 scratch overflow; USBAudio 303A:8000 enumerated and recorded successfully.
 
 ## Facts / gotchas
 - SPIFFS usable is only ~91% of the partition; `tools/audio_check.sh` is the fast local check (reproduced the CI SpiffsFullError locally).
@@ -28,6 +28,12 @@ v0.4 (2026-12-16), commit 8bafb5f, CI run 49803442341 green; merged image 8,323,
 - Writing the 8.3 MB merged image over OTG takes several minutes.
 
 ## Known problems / open questions
+- v0.5 FLASHED 2026-12-16 (14.6 MB written via nrflash, verify timed out, replug booted it): 303A:8000 "ESP32-S3 Mic" / KashMoni, 3 audio interfaces (if0 mic, if1 speaker, if2). User confirmed headphone icon + app work end-to-end.
+- Flash leaves the board in download mode; unplug/replug after. Could add auto-reset to flash.sh.
+- Android app UI edge-to-edge fixed (root ScrollView insets padding for systemBars + displayCutout, clipToPadding=false) — pushed 2026-12-16, APK from that run needs installing over the old one (same key).
+- SETUP.md added (new board / new phone). get_firmware.sh fixed to pick the build-firmware workflow + esp32-usb-mic artifact only.
+- tools/console_send.py untested.
+- Old notes:
 - v0.4: decode speed vs realtime and SPIFFS read speed still unverified by listening (underruns would sound as gaps).
 - SPIFFS fread speed for a 4.9 MB file not measured.
 

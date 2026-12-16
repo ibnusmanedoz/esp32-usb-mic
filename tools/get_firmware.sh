@@ -6,15 +6,16 @@ R=ibnusmanedoz/esp32-usb-mic
 cd "$(dirname "$0")/.."
 AUTH="Authorization: Bearer ${GITHUB_TOKEN:?GITHUB_TOKEN not set}"
 
+# Only the firmware workflow: the android workflow also succeeds and has an APK artifact.
 run=$(curl -s -H "$AUTH" -H "Accept: application/vnd.github+json" \
-  "https://api.github.com/repos/$R/actions/runs?branch=main&status=success&per_page=1" \
-  | python3 -c "import sys,json; r=json.load(sys.stdin)['workflow_runs']; print(r[0]['id'] if r else '')")
+  "https://api.github.com/repos/$R/actions/runs?branch=main&status=success&per_page=20" \
+  | python3 -c "import sys,json; r=[x for x in json.load(sys.stdin)['workflow_runs'] if x['name']=='build-firmware']; print(r[0]['id'] if r else '')")
 [ -n "$run" ] || { echo "No successful build found yet"; exit 1; }
 echo "Run $run: https://github.com/$R/actions/runs/$run"
 
 url=$(curl -s -H "$AUTH" -H "Accept: application/vnd.github+json" \
   "https://api.github.com/repos/$R/actions/runs/$run/artifacts" \
-  | python3 -c "import sys,json; a=json.load(sys.stdin)['artifacts']; print(a[0]['archive_download_url'] if a else '')")
+  | python3 -c "import sys,json; a=json.load(sys.stdin)['artifacts']; a=[x for x in a if 'esp32-usb-mic' in x['name']]; print(a[0]['archive_download_url'] if a else '')")
 [ -n "$url" ] || { echo "The build has no artifact"; exit 1; }
 
 mkdir -p firmware
