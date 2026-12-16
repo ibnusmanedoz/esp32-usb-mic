@@ -1020,7 +1020,7 @@ class MainActivity : AppCompatActivity() {
         val dur = p.durationMs()
         val nowW = System.currentTimeMillis()
         val behind = (nowW - localWallAt).coerceAtLeast(0)
-        val target = (posMs + behind).coerceAtLeast(0)
+        val target = (posMs + behind).coerceAtLeast(0).toInt()
         if (dur > 0 && target >= dur) return
         if (!p.isPlaying()) {
             // host is playing but we are not: jump in and start
@@ -1169,7 +1169,7 @@ class MainActivity : AppCompatActivity() {
         if (role != ROLE_HOST) return
         val p = pcm ?: return
         val h = syncHost ?: return
-        if (!p.isPlaying || !h.hasGuest) return
+        if (!p.isPlaying() || !h.hasGuest) return
         val now = SystemClock.elapsedRealtime()
         if (now - lastSyncSent < 350) return
         lastSyncSent = now

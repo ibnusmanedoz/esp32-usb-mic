@@ -392,7 +392,7 @@ class SyncGuest(private val name: String, private val cacheDir: File, private va
     }
 
     fun connect(host: String, port: Int, code: String) {
-        Thread({
+        Thread(fun() {
             try {
                 val s = Socket()
                 s.connect(InetSocketAddress(host, port), 5000)
