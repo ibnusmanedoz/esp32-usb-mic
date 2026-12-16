@@ -11,12 +11,14 @@ Repo: github.com/ibnusmanedoz/esp32-usb-mic (public). Branch `backup-i2s-mic` = 
    nrflash v1.2.0 (github.com/7wp81x/Termux-ESP-Flasher) talks USB-Serial-JTAG via termux-usb, no root.
 
 ## Status
-v0.2 (2026-12-16): **CI build green** (run 49789823836, commit e5623db): IDF 5.4, usb_device_uac 1.3.2, storage.bin merged at 0x210000. Firmware downloaded to `firmware/esp32-usb-mic.bin` (6,225,920 B). **Not yet flashed / tested on hardware.** Test clips: 01_hello.wav (10.1 s TTS), 02_track2.wav (5.9 s TTS).
+v0.2 (2026-12-16): CI build green (run 49789823836, commit e5623db): IDF 5.4, usb_device_uac 1.3.2, storage.bin merged at 0x210000.
+**Flashed to hardware 2026-12-16** from the phone via nrflash: 6,225,920 B at 0x0, 31.5 s (~193 KB/s), MD5 verify OK (ba5477739b299122c6622408b57e4f50), rebooted into app. Not yet confirmed working as a USB mic on the phone. Clips: 01_hello.wav (10.1 s), 02_track2.wav (5.9 s).
 
 ## Facts / gotchas
 - main needs `REQUIRES spiffs esp_driver_gpio` (IDF >=5.3 split driver components).
 - Repo token can push commits but NOT workflow files via git (no `workflow` scope); edit `.github/workflows/build.yml` through the GitHub contents API or the web UI.
-- Board has 2 USB-C ports: native USB = the mic; the other is a USB-UART bridge.
+- Board has 2 USB-C ports: native USB = the mic; the other is a USB-UART bridge (WCH CH343, 1A86:55D3 -> "Resource busy", nrflash can't use it).
+- Flashing: nrflash's soft reset fails when the app is running (device shows 303A:4001). Put the chip in ROM download mode by hand: unplug, hold BOOT, plug in, hold ~1 s, release -> 303A:1001, then `bash tools/flash.sh`.
 - Layout 8 MB: factory 2 MB @0x10000, storage 0x3E0000 @0x210000 (~40 s @48 kHz). 16 MB modules: storage -> 0xBE0000 + `CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y`.
 - If the module is really 4 MB flash the 6.2 MB image will fail to flash -> need smaller storage + 4MB flash setting.
 - Controls: BOOT (GPIO0) short = next track, hold = pause/resume; UART console: list/next/prev/play N/pause/resume/status.

@@ -6,3 +6,8 @@ dependencies.lock
 firmware/
 *.zip
 firmware/
+
+# python
+__pycache__/
+*.pyc
+firmware/
