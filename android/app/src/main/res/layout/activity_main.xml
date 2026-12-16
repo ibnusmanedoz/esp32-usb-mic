@@ -135,6 +135,15 @@
                 style="@style/Note"
                 android:text="" />
 
+            <TextView
+                android:id="@+id/tvHostTracks"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textSize="13sp"
+                android:textColor="#E8F5E9"
+                android:text="" />
+
             <Button
                 android:id="@+id/btnHostRestart"
                 android:layout_width="match_parent"

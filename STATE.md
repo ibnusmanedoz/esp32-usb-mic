@@ -29,6 +29,15 @@ v0.5 + Android app (2026-12-16), commit 7e87f94; CI green: build-firmware 498220
 - guestSeek no longer adds +100 ms to the scheduled start (was making the guest trail the host); the host's C_PLAY_AT lead (~350 ms startUp) is the prep budget.
 - versionCode 4 / 1.3.
 
+## Android app v1.4 — host owns BOTH files, guest is a remote speaker (2026-12-16)
+- Guest no longer picks its own file (guestLocalSource / guestAutoLoad removed; guest taps only toast). The guest is a pure remote speaker again: it receives what the host sends.
+- Host has two slots: **Speaker A = this phone** (hostTrackName, played by the host's own PcmPlayer) and **Speaker B = guest phone** (guestTrackName/guestTrackSrc, bytes pushed with sendLoad, guest answers sendLoaded). Tapping a file in the host queue / library "Play" opens askHostTarget(): "Speaker A — this phone" / "Speaker B — guest phone".
+- New tvHostTracks line in llHost shows "Speaker A (this phone): … / Speaker B (guest phone): … (waiting|sending|ready)".
+- setGuestSource()/pushGuestTrack(): host reads the file on syncExec and sendLoad()s it; re-pushed automatically on onGuestJoined if a guest connects later; pushToken guards stale pushes.
+- Host Play (startHostPlayback) schedules A locally at upNow()+350 ms and sends sendSeek(same pos, same wall time) so both phones start together. Host stop/pause/seek still drive both.
+- Host file no longer auto-starts on prepare and no longer auto-advances the queue; when A finishes it stops both. stopPlayback() in pair mode now pauses + seeks 0 instead of releasing the player (no reload needed); guest onStop likewise pauses + seek 0 and keeps the file.
+- versionCode 5 / 1.4.
+
 ## Facts / gotchas
 - SPIFFS usable is only ~91% of the partition; `tools/audio_check.sh` is the fast local check (reproduced the CI SpiffsFullError locally).
 - NEVER name the merge-bin output like the app (esp32-usb-mic.bin): esptool truncates it -> bootloader at 0x10000 -> unbootable. Workflow asserts app != bootloader at 0x10000.

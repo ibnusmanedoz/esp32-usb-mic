@@ -65,8 +65,13 @@ class MainActivity : AppCompatActivity() {
     private var syncGuest: SyncGuest? = null
     private var pairCode = ""
     private var pcm: PcmPlayer? = null
-    private var hostBytes: ByteArray? = null
     private var hostTrackName = ""
+    /** Host: the file sent to the guest phone (speaker B). */
+    private var guestTrackName = ""
+    private var guestTrackSrc = ""
+    private var guestReady = false
+    private var pushToken = ""
+    private lateinit var tvHostTracks: TextView
     private var pausedPos = 0
     private var lastSyncSent = 0L
     private val syncExec = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -370,7 +375,9 @@ class MainActivity : AppCompatActivity() {
             tv.setTextColor(if (i == curIndex) 0xFF7CFF6B.toInt() else 0xFFE8F5E9.toInt())
             tv.textSize = 14f
             tv.setPadding(8, 22, 8, 22)
-            tv.setOnClickListener { playIndex(i) }
+            tv.setOnClickListener {
+                if (role == ROLE_HOST) askHostTarget(item.first, item.second, i) else playIndex(i)
+            }
             tv.setOnLongClickListener {
                 AlertDialog.Builder(this)
                     .setTitle(item.first)
@@ -391,11 +398,11 @@ class MainActivity : AppCompatActivity() {
     private fun playIndex(i: Int) {
         if (i !in queue.indices) return
         if (role == ROLE_GUEST) {
-            guestLocalSource(queue[i].first, queue[i].second, i)
+            Toast.makeText(this, "The host chooses what plays here", Toast.LENGTH_SHORT).show()
             return
         }
         if (role == ROLE_HOST) {
-            startNetSource(queue[i].first, queue[i].second, i)
+            askHostTarget(queue[i].first, queue[i].second, i)
             return
         }
         releasePlayer()
@@ -475,17 +482,23 @@ class MainActivity : AppCompatActivity() {
 
     private fun stopPlayback() {
         if (role != ROLE_SOLO) {
-            releasePcm()
-            curIndex = -1
+            val p = pcm
+            if (p != null && p.isReady()) {
+                try {
+                    p.pause()
+                } catch (_: Throwable) {
+                }
+                p.seekTo(0)
+            }
             pausedPos = 0
             if (role == ROLE_HOST) {
                 val h = syncHost
-                if (h != null) syncExec.execute { h.sendStop() }
+                if (h != null && h.hasGuest) syncExec.execute { h.sendStop() }
             }
             btnPlayPause.text = "Play"
-            btnPlayPause.isEnabled = false
-            btnPlayStop.isEnabled = false
-            tvNow.text = "Nothing playing"
+            btnPlayPause.isEnabled = p != null && p.isReady()
+            btnPlayStop.isEnabled = p != null
+            tvNow.text = if (role == ROLE_HOST) "Stopped — press Play" else "Nothing playing"
             tvRoute.text = ""
             sbPlay.progress = 0
             tvTime.text = "0:00 / 0:00"
@@ -649,7 +662,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun playLibrary(f: File) {
         if (role == ROLE_GUEST) {
-            guestLocalSource(f.name, f.absolutePath)
+            Toast.makeText(this, "The host chooses what plays here", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (role == ROLE_HOST) {
+            askHostTarget(f.name, f.absolutePath, -1)
             return
         }
         try {
@@ -657,12 +674,6 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {
         }
         libPlayer = null
-        if (role == ROLE_HOST) {
-            curIndex = -1
-            refreshFiles()
-            startNetSource(f.name, f.absolutePath, -1)
-            return
-        }
         try {
             val mp = MediaPlayer()
             mp.setDataSource(f.absolutePath)
@@ -764,6 +775,7 @@ class MainActivity : AppCompatActivity() {
     private fun initPairUi() {
         tvPairInfo = findViewById(R.id.tvPairInfo)
         tvHostCode = findViewById(R.id.tvHostCode)
+        tvHostTracks = findViewById(R.id.tvHostTracks)
         tvGuestStatus = findViewById(R.id.tvGuestStatus)
         llHost = findViewById(R.id.llHost)
         llGuest = findViewById(R.id.llGuest)
@@ -851,6 +863,12 @@ class MainActivity : AppCompatActivity() {
                     if (p != null && p.isReady() && !p.isPlaying()) {
                         pausedPos = p.positionMs()
                     }
+                    // New guest connection: (re)send the speaker-B file if one is chosen.
+                    if (guestTrackName.isNotEmpty()) {
+                        guestReady = false
+                        pushGuestTrack()
+                    }
+                    refreshHostTracks()
                 }
             }
 
@@ -858,21 +876,25 @@ class MainActivity : AppCompatActivity() {
                 ui {
                     tvPairInfo.text = "Guest left — waiting for a guest (code $pairCode)."
                     tvHostCode.text = "Host: $name · code $pairCode\nListening on port ${SyncConst.TCP_PORT}"
+                    guestReady = false
+                    refreshHostTracks()
                 }
             }
 
             override fun onGuestReady(durMs: Int) {
                 ui {
+                    guestReady = true
+                    refreshHostTracks()
                     val p = pcm
                     val h = syncHost
                     if (p != null && p.isReady() && p.isPlaying() && h != null) {
-                        // guest loaded its file mid-play: pull it to the host's playhead
+                        // guest became ready mid-play: pull it to the host's playhead
                         val pos = p.positionMs()
                         val w = System.currentTimeMillis() + 300
                         syncExec.execute { h.sendSeek(pos, w) }
-                        tvNow.text = "Playing on both: " + hostTrackName
+                        tvNow.text = "Playing on both: $hostTrackName  +  $guestTrackName"
                     } else {
-                        tvPairInfo.text = "Host — guest is ready. Press Play to start both."
+                        tvNow.text = "Ready — press Play: ${hostTrackName.ifEmpty { "—" }}  +  ${guestTrackName.ifEmpty { "—" }}"
                     }
                 }
             }
@@ -1009,10 +1031,13 @@ class MainActivity : AppCompatActivity() {
 
             override fun onStop() {
                 handler.post {
-                    releasePcm()
-                    btnPlayPause.isEnabled = false
-                    btnPlayStop.isEnabled = false
-                    tvNow.text = "Nothing playing"
+                    val p = pcm
+                    try {
+                        p?.pause()
+                    } catch (_: Throwable) {
+                    }
+                    p?.seekTo(0)
+                    tvNow.text = if (p != null && p.isReady()) "Stopped · $hostTrackName" else "Nothing playing"
                     tvRoute.text = ""
                     sbPlay.progress = 0
                     tvTime.text = "0:00 / 0:00"
@@ -1022,16 +1047,6 @@ class MainActivity : AppCompatActivity() {
         syncGuest = g
         tvGuestStatus.text = "Connecting to $ip…"
         g.connect(ip, SyncConst.TCP_PORT, code)
-        guestAutoLoad()
-    }
-
-    /** Guest: load a file straight after pairing so the host's Play starts both phones. */
-    private fun guestAutoLoad() {
-        if (role != ROLE_GUEST) return
-        if (pcm != null && hostTrackName != null) return
-        if (queue.isEmpty()) return
-        val q = queue[0]
-        guestLocalSource(q.first, q.second, 0)
     }
 
     private fun guestSync(posMs: Int, localWallAt: Long) {
@@ -1081,7 +1096,6 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Throwable) {
         }
         pcm = null
-        hostBytes = null
     }
 
     /** Host: load a file (content uri or path) into PcmPlayer and share it with the guest. */
@@ -1096,80 +1110,128 @@ class MainActivity : AppCompatActivity() {
         btnPlayPause.isEnabled = false
         btnPlayStop.isEnabled = true
         refreshFiles()
+        refreshHostTracks()
         handler.post {
-                if (role != ROLE_HOST || curIndex != idx || hostTrackName != name) return@post
-                val p = newPcm()
-                p.onReady = { _ ->
-                    if (role == ROLE_HOST && hostTrackName == name) {
-                        btnPlayPause.isEnabled = true
-                        startHostPlayback()
-                    }
+            if (role != ROLE_HOST || hostTrackName != name) return@post
+            val p = newPcm()
+            p.onReady = { _ ->
+                if (role == ROLE_HOST && hostTrackName == name) {
+                    btnPlayPause.isEnabled = true
+                    tvNow.text = "Speaker A ready: $name — press Play"
                 }
-                p.onFinished = {
-                    if (role == ROLE_HOST && hostTrackName == name && curIndex == idx) {
-                        if (idx >= 0 && idx + 1 < queue.size) playIndex(idx + 1) else stopPlayback()
-                    }
+            }
+            p.onFinished = {
+                if (role == ROLE_HOST && hostTrackName == name) {
+                    stopPlayback()
                 }
-                p.onError = { e ->
-                    if (role == ROLE_HOST && hostTrackName == name) {
-                        tvNow.text = "Cannot play: $name ($e)"
-                        btnPlayPause.isEnabled = false
-                    }
+            }
+            p.onError = { e ->
+                if (role == ROLE_HOST && hostTrackName == name) {
+                    tvNow.text = "Cannot play: $name ($e)"
+                    btnPlayPause.isEnabled = false
                 }
-                p.prepare(src)
+            }
+            p.prepare(src)
         }
     }
 
-    /** Guest: load a file of its own (content uri or path) and tell the host we are ready. */
-    private fun guestLocalSource(name: String, src: String, idx: Int = -1) {
-        if (role != ROLE_GUEST) return
-        releasePcm()
+    /** Host: pick which speaker a file goes to — A = this phone, B = the guest phone. */
+    private fun askHostTarget(name: String, src: String, idx: Int = -1) {
+        if (role != ROLE_HOST) return
+        AlertDialog.Builder(this)
+            .setTitle(name)
+            .setItems(arrayOf("Speaker A — this phone", "Speaker B — guest phone")) { _, which ->
+                if (which == 0) startNetSource(name, src, idx) else setGuestSource(name, src, idx)
+            }
+            .show()
+    }
+
+    /** Host: choose a file for the guest phone (speaker B) and send it over the link. */
+    private fun setGuestSource(name: String, src: String, idx: Int) {
+        if (role != ROLE_HOST) return
+        guestTrackName = name
+        guestTrackSrc = src
+        guestReady = false
         curIndex = idx
         refreshFiles()
-        hostTrackName = name
-        pausedPos = 0
-        tvNow.text = "Loading: $name"
-        btnPlayPause.text = "Play"
-        btnPlayPause.isEnabled = false
-        btnPlayStop.isEnabled = true
-        val p = newPcm()
-        p.onReady = { dur ->
-            if (role == ROLE_GUEST && hostTrackName == name) {
-                tvNow.text = "Paired · ready: $name"
-                val g = syncGuest
-                if (g != null) {
-                    syncExec.execute { g.sendLoaded(dur) }
+        refreshHostTracks()
+        tvNow.text = "Speaker B → guest: $name"
+        pushGuestTrack()
+    }
+
+    /** Host: push the guest file bytes to the connected guest (ignored if nobody is paired yet). */
+    private fun pushGuestTrack() {
+        val h = syncHost ?: return
+        val name = guestTrackName
+        val src = guestTrackSrc
+        if (name.isEmpty() || src.isEmpty()) return
+        if (!h.hasGuest) {
+            refreshHostTracks()
+            return
+        }
+        val token = name + "|" + System.nanoTime()
+        pushToken = token
+        refreshHostTracks()
+        syncExec.execute {
+            val bytes = try {
+                if (src.startsWith("/")) File(src).readBytes()
+                else contentResolver.openInputStream(Uri.parse(src))?.use { it.readBytes() }
+            } catch (_: Throwable) {
+                null
+            }
+            if (bytes == null) {
+                ui { if (pushToken == token) tvNow.text = "Cannot read: $name" }
+                return@execute
+            }
+            ui { if (pushToken == token && guestTrackName == name) tvNow.text = "Sending to guest: $name" }
+            val sent = try {
+                syncHost?.sendLoad(name, bytes)
+                true
+            } catch (_: Throwable) {
+                false
+            }
+            ui {
+                if (pushToken == token && guestTrackName == name) {
+                    tvNow.text = if (sent) "Sent to guest: $name — press Play" else "Guest send failed: $name"
                 }
             }
         }
-        p.onFinished = { }
-        p.onError = { e ->
-            if (role == ROLE_GUEST && hostTrackName == name) {
-                tvNow.text = "Cannot play: $name ($e)"
-                btnPlayStop.isEnabled = false
-                val g = syncGuest
-                if (g != null) syncExec.execute { g.sendError(e) }
-            }
+    }
+
+    private fun refreshHostTracks() {
+        if (role != ROLE_HOST) return
+        val a = hostTrackName.ifEmpty { "—" }
+        val b = guestTrackName.ifEmpty { "—" }
+        val st = when {
+            guestTrackName.isEmpty() -> ""
+            guestReady -> " (ready)"
+            syncHost?.hasGuest == true -> " (sending…)"
+            else -> " (waiting for guest)"
         }
-        p.prepare(src)
+        tvHostTracks.text = "Speaker A (this phone): $a\nSpeaker B (guest phone): $b$st"
     }
 
     private fun startHostPlayback() {
-        val p = pcm ?: return
-        if (role != ROLE_HOST || !p.isReady()) return
-        val pos = p.positionMs()
-        val startUp = upNow() + 350
-        p.playAt(startUp)
+        val p = pcm
+        if (role != ROLE_HOST) return
+        val localReady = p != null && p.isReady()
         val h = syncHost
-        val paired = h != null && h.hasGuest
-        if (paired) {
+        val guestOn = h != null && h.hasGuest && guestReady && guestTrackName.isNotEmpty()
+        if (!localReady && !guestOn) return
+        val pos = if (localReady) p!!.positionMs() else 0
+        val startUp = upNow() + 350
+        if (localReady) p!!.playAt(startUp)
+        if (guestOn) {
             val atWall = upToWall(startUp)
             syncExec.execute { h?.sendSeek(pos, atWall) }
         }
         btnPlayPause.text = "Pause"
         btnPlayPause.isEnabled = true
         btnPlayStop.isEnabled = true
-        tvNow.text = (if (paired) "Playing on both: " else "Playing: ") + hostTrackName
+        val on = listOfNotNull(hostTrackName.takeIf { localReady }, guestTrackName.takeIf { guestOn })
+            .joinToString("  +  ")
+        tvNow.text = (if (guestOn) "Playing on both: " else "Playing: ") + on
+        refreshHostTracks()
         val sink = usbSink()
         tvRoute.text = if (sink != null) "Output → ${sink.productName} (board) → mic"
         else "No USB audio output — playing on the phone speaker instead"
