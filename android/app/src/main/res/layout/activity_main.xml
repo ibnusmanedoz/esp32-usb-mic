@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="18dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="KashMoni Mic"
+            android:textColor="#7CFF6B"
+            android:textSize="24sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvStatus"
+            style="@style/Body"
+            android:textColor="#E8F5E9"
+            android:text="Board: checking…" />
+
+        <!-- ============ PLAY ON BOARD ============ -->
+        <TextView
+            style="@style/Section"
+            android:text="Play a phone file through the mic" />
+
+        <TextView
+            style="@style/Note"
+            android:text="Pick any MP3, M4A, FLAC, OGG or WAV. It plays out the board's USB speaker and immediately comes back in through the mic — so any app recording the mic hears it." />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnPick"
+                style="@style/Action"
+                android:text="Add audio files" />
+
+            <Button
+                android:id="@+id/btnPlayPause"
+                style="@style/Action"
+                android:enabled="false"
+                android:text="Play" />
+
+            <Button
+                android:id="@+id/btnPlayStop"
+                style="@style/Action"
+                android:enabled="false"
+                android:layout_marginEnd="0dp"
+                android:text="Stop" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvNow"
+            style="@style/Body"
+            android:text="Nothing playing" />
+
+        <SeekBar
+            android:id="@+id/sbPlay"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp" />
+
+        <TextView
+            android:id="@+id/tvTime"
+            style="@style/Note"
+            android:text="0:00 / 0:00" />
+
+        <TextView
+            android:id="@+id/tvRoute"
+            style="@style/Note"
+            android:text="" />
+
+        <LinearLayout
+            android:id="@+id/llFiles"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="vertical" />
+
+        <!-- ============ RECORD ============ -->
+        <TextView
+            style="@style/Section"
+            android:text="Record the mic" />
+
+        <com.kashmoni.mic.LevelMeterView
+            android:id="@+id/meter"
+            android:layout_width="match_parent"
+            android:layout_height="34dp"
+            android:layout_marginTop="10dp" />
+
+        <TextView
+            android:id="@+id/tvRecTime"
+            style="@style/Body"
+            android:text="00:00" />
+
+        <TextView
+            android:id="@+id/tvRecRoute"
+            style="@style/Note"
+            android:text="Input: —" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnRec"
+                style="@style/Action"
+                android:text="Record" />
+
+            <Button
+                android:id="@+id/btnRecPause"
+                style="@style/Action"
+                android:enabled="false"
+                android:text="Pause" />
+
+            <Button
+                android:id="@+id/btnRecStop"
+                style="@style/Action"
+                android:enabled="false"
+                android:layout_marginEnd="0dp"
+                android:text="Stop" />
+        </LinearLayout>
+
+        <TextView
+            style="@style/Note"
+            android:text="Records 48 kHz 16-bit mono WAV. Saving works with the screen off (foreground service). Tap Record once — the first time Android asks for microphone permission." />
+
+        <!-- ============ RECORDINGS ============ -->
+        <TextView
+            style="@style/Section"
+            android:text="Recordings" />
+
+        <TextView
+            style="@style/Note"
+            android:text="Tap to play on the phone. Long-press for share, rename or delete." />
+
+        <LinearLayout
+            android:id="@+id/llRecs"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="vertical" />
+    </LinearLayout>
+</ScrollView>

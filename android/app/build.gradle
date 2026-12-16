@@ -1,0 +1,71 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+// Signing: on CI the keystore comes from repository secrets (KEYSTORE_B64 ...).
+// Fallback: a keystore committed at android/signing.jks with android/signing.properties.
+// The fallback exists only because the current GitHub token cannot write repo secrets;
+// move the values into repo secrets and delete those two files once it can.
+def ksB64 = System.getenv("KEYSTORE_B64")
+def props = new Properties()
+def propsFile = rootProject.file("signing.properties")
+if (propsFile.exists()) propsFile.withInputStream { props.load(it) }
+
+def ksPass = System.getenv("KEYSTORE_PASSWORD") ?: props.getProperty("storePassword", "")
+def keyAlias = System.getenv("KEY_ALIAS") ?: props.getProperty("keyAlias", "kashmoni")
+def keyPass = System.getenv("KEY_PASSWORD") ?: props.getProperty("keyPassword", ksPass)
+def ksFile = rootProject.file("signing.jks")
+def hasSigning = ksB64 || ksFile.exists()
+
+android {
+    namespace 'com.kashmoni.mic'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.kashmoni.mic'
+        minSdk 29
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+    }
+
+    signingConfigs {
+        if (hasSigning) {
+            stable {
+                storeFile ksFile
+                storePassword ksPass
+                keyAlias keyAlias
+                keyPassword keyPass
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            if (hasSigning) { signingConfig signingConfigs.stable }
+        }
+        release {
+            minifyEnabled false
+            if (hasSigning) { signingConfig signingConfigs.stable }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core-ktx:1.13.1'
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+}
+
+// Decode the signing keystore from the CI secret into android/signing.jks
+if (ksB64) {
+    ksFile.bytes = ksB64.decodeBase64()
+}
