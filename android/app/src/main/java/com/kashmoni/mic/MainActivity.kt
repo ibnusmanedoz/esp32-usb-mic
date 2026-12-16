@@ -391,7 +391,7 @@ class MainActivity : AppCompatActivity() {
     private fun playIndex(i: Int) {
         if (i !in queue.indices) return
         if (role == ROLE_GUEST) {
-            guestLocalSource(queue[i].first, queue[i].second)
+            guestLocalSource(queue[i].first, queue[i].second, i)
             return
         }
         if (role == ROLE_HOST) {
@@ -866,12 +866,13 @@ class MainActivity : AppCompatActivity() {
                     val p = pcm
                     val h = syncHost
                     if (p != null && p.isReady() && p.isPlaying() && h != null) {
+                        // guest loaded its file mid-play: pull it to the host's playhead
                         val pos = p.positionMs()
                         val w = System.currentTimeMillis() + 300
                         syncExec.execute { h.sendSeek(pos, w) }
                         tvNow.text = "Playing on both: " + hostTrackName
                     } else {
-                        startHostPlayback()
+                        tvPairInfo.text = "Host — guest is ready. Press Play to start both."
                     }
                 }
             }
@@ -1021,6 +1022,16 @@ class MainActivity : AppCompatActivity() {
         syncGuest = g
         tvGuestStatus.text = "Connecting to $ip…"
         g.connect(ip, SyncConst.TCP_PORT, code)
+        guestAutoLoad()
+    }
+
+    /** Guest: load a file straight after pairing so the host's Play starts both phones. */
+    private fun guestAutoLoad() {
+        if (role != ROLE_GUEST) return
+        if (pcm != null && hostTrackName != null) return
+        if (queue.isEmpty()) return
+        val q = queue[0]
+        guestLocalSource(q.first, q.second, 0)
     }
 
     private fun guestSync(posMs: Int, localWallAt: Long) {
@@ -1047,7 +1058,7 @@ class MainActivity : AppCompatActivity() {
         val delay = (localWallAt - System.currentTimeMillis()).coerceAtLeast(0)
         val target = (posMs + delay).coerceAtLeast(0).toInt()
         if (p.isPlaying() || delay > 0) {
-            p.seekTo(target, upNow() + delay + 100)
+            p.seekTo(target, upNow() + delay)
             tvNow.text = "Following host · $hostTrackName"
         } else {
             p.seekTo(target)
@@ -1110,10 +1121,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Guest: load a file of its own (content uri or path) and tell the host we are ready. */
-    private fun guestLocalSource(name: String, src: String) {
+    private fun guestLocalSource(name: String, src: String, idx: Int = -1) {
         if (role != ROLE_GUEST) return
         releasePcm()
-        curIndex = -1
+        curIndex = idx
+        refreshFiles()
         hostTrackName = name
         pausedPos = 0
         tvNow.text = "Loading: $name"

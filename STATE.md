@@ -23,6 +23,11 @@ v0.5 + Android app (2026-12-16), commit 7e87f94; CI green: build-firmware 498220
 - Transport is still shared: host play/pause/seek/stop + "sync" ticks drive the guest. On guest ready while the host is already playing, host sends sendSeek(positionMs, now+300ms) so the guest joins at the right spot. PcmPlayer durationMs is now per-phone; tracks may differ in length.
 - Guest UI: tapping a file in the guest's own queue/library loads it (no more "the host controls playback" toast for file selection; transport buttons still refuse).
 - Sync.kt: header comment updated; "load"/onLoad path kept but dormant. hostBytes field unused now (cleanup later).
+## Android app v1.3 — host Play starts both (2026-12-16)
+- Host onGuestReady no longer auto-starts its own playback; it reports "guest is ready, press Play" and only sends an aligning seek if the host is already playing.
+- Guest auto-loads queue[0] right after pairing (guestAutoLoad) so a single Play on the host starts both phones; guest can still pick another of its own files by tapping (guestLocalSource(name, src, idx), idx now sets curIndex/highlight).
+- guestSeek no longer adds +100 ms to the scheduled start (was making the guest trail the host); the host's C_PLAY_AT lead (~350 ms startUp) is the prep budget.
+- versionCode 4 / 1.3.
 
 ## Facts / gotchas
 - SPIFFS usable is only ~91% of the partition; `tools/audio_check.sh` is the fast local check (reproduced the CI SpiffsFullError locally).
