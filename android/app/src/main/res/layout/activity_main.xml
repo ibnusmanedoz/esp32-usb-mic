@@ -89,6 +89,123 @@
             android:layout_marginTop="8dp"
             android:orientation="vertical" />
 
+        <!-- ============ PAIR TWO PHONES ============ -->
+        <TextView
+            style="@style/Section"
+            android:text="Pair two phones — same audio on both" />
+
+        <TextView
+            android:id="@+id/tvPairInfo"
+            style="@style/Body"
+            android:text="Solo — this phone plays on its own." />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnRoleHost"
+                style="@style/Action"
+                android:text="Host" />
+
+            <Button
+                android:id="@+id/btnRoleGuest"
+                style="@style/Action"
+                android:text="Guest" />
+
+            <Button
+                android:id="@+id/btnRoleOff"
+                style="@style/Action"
+                android:layout_marginEnd="0dp"
+                android:text="Solo" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/llHost"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/tvHostCode"
+                style="@style/Note"
+                android:text="" />
+
+            <Button
+                android:id="@+id/btnHostRestart"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textSize="14sp"
+                android:text="New code / restart listening" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/llGuest"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/tvGuestStatus"
+                style="@style/Note"
+                android:text="" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnFindHost"
+                    style="@style/Action"
+                    android:text="Find host" />
+
+                <Button
+                    android:id="@+id/btnGuestConnect"
+                    style="@style/Action"
+                    android:layout_marginEnd="0dp"
+                    android:text="Pair" />
+            </LinearLayout>
+
+            <EditText
+                android:id="@+id/etHost"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="Host IP (e.g. 192.168.1.23)"
+                android:importantForAutofill="no"
+                android:inputType="textUri"
+                android:textColor="#E8F5E9"
+                android:textColorHint="#6B8A6B"
+                android:textSize="14sp" />
+
+            <EditText
+                android:id="@+id/etCode"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="4-digit code shown on the host"
+                android:importantForAutofill="no"
+                android:inputType="number"
+                android:maxLength="4"
+                android:textColor="#E8F5E9"
+                android:textColorHint="#6B8A6B"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/btnGuestDisconnect"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textSize="14sp"
+                android:text="Disconnect" />
+        </LinearLayout>
+
         <!-- ============ RECORD ============ -->
         <TextView
             style="@style/Section"
