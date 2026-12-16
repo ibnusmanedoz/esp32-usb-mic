@@ -1,0 +1,86 @@
+# esp32-usb-mic
+
+ESP32-S3 firmware that turns the board into a **USB microphone** (USB Audio Class device, mic only) and streams WAV files from flash into it. Plug the board into a phone (or PC), start recording on the phone, and the phone records the WAV as if it were live microphone audio.
+
+Built on ESP-IDF with Espressif's `usb_device_uac` component (TinyUSB). Tested design; see "Status" at the bottom for what has / has not been run on hardware yet.
+
+## How it works
+
+```
+main/audio/*.wav  ->  SPIFFS "storage" partition
+        |  player task (keeps a 250 ms FIFO topped up)
+        v
+   UAC mic callback (10 ms = 960 bytes @ 48 kHz mono 16-bit)  ->  TinyUSB  ->  USB-C  ->  phone
+```
+
+The player only advances while the host is pulling audio, so the track starts from the beginning whenever the phone begins recording, and it loops until you skip.
+
+## Hardware
+
+- ESP32-S3 dev board with two USB-C ports (like the ones in the photo).
+  - **USB / OTG port** (wired straight to the ESP32-S3's USB pins) = the microphone. This is the one that goes to the phone.
+  - **UART / COM port** (through the USB-serial chip) = optional serial log + console, can stay on a PC.
+    If you are unsure which is which: the UART port shows up as a COM/ttyUSB port on a PC; the native USB port is the other one.
+- Phone: Android (UAC 2.0, Linux `snd-usb-audio`) or iPhone 15+/iPad with USB-C. Android phones act as USB host and power the board over the cable. If a USB-C to USB-C cable does not work, use an OTG adapter (USB-A female) + a USB-A to USB-C cable.
+- The board itself is powered by the phone (about 100 mA), nothing else is needed.
+
+## Audio files
+
+Put `.wav` files in `main/audio/`. They must be **PCM, mono, 16-bit, 48000 Hz** (or whatever you set `CONFIG_UAC_SAMPLE_RATE` to).
+
+```bash
+tools/prep_audio.sh song.mp3            # -> main/audio/song.wav (48 kHz mono 16-bit)
+tools/prep_audio.sh -r 16000 clip.mp3   # smaller files, set CONFIG_UAC_SAMPLE_RATE=16000 to match
+```
+
+The script needs `ffmpeg` (on the phone: `pkg install ffmpeg` in Termux). Files are packed into the `storage` partition at build time, so adding audio = rebuild + flash (no separate upload step).
+
+Capacity in the default 8 MB partition layout (3.9 MB storage):
+
+| Sample rate | Size per second | Audio that fits |
+|---|---|---|
+| 48 kHz | 96 kB/s | ~40 s |
+| 16 kHz | 32 kB/s | ~120 s |
+
+On a 16 MB module, grow `storage` to `0xBE0000` in `partitions.csv` (12 MB) and set `CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y` in `sdkconfig.defaults` -> ~2 min at 48 kHz or ~6 min at 16 kHz. Check your module: `idf.py flash` prints "Detected flash size" (or run `esptool.py flash_id`).
+
+## Build and flash (PC with ESP-IDF v5.3+; v5.5 recommended)
+
+```bash
+# one-time
+. $IDF_PATH/export.sh          # Windows: %IDF_PATH%\export.bat
+
+idf.py set-target esp32s3
+idf.py build
+idf.py -p /dev/ttyUSB0 flash monitor     # Windows: -p COM5
+```
+
+Connect to the **UART port** of the board for flashing/monitor. `idf.py flash` also writes the SPIFFS image with your WAVs.
+
+First build downloads `espressif/usb_device_uac` and `espressif/tinyusb` from the component registry (needs internet).
+
+## Using it
+
+1. Plug the board's **native USB port** into the phone with a USB-C cable.
+2. The board boots, shows up as "ESP32-S3 Mic" and starts looping `01_hello.wav` as soon as an app records from it.
+3. On the phone, open a recorder app (or any app that records audio), make sure its input is the USB mic if it lets you pick, and record. You should hear the TTS test clip.
+
+Controls:
+
+- **BOOT button (GPIO0)**: short press = next track, hold > 0.8 s = pause / resume.
+- **Serial console** on the UART port: `list`, `next`, `prev`, `play N`, `pause`, `resume`, `status`, `help`.
+
+## Troubleshooting
+
+- **Nothing appears on the phone**: make sure it's the native USB port (not the UART one), the cable is a data cable, and the phone supports USB host mode (try an OTG adapter). `dmesg`/`lsusb` on a Linux PC or Device Manager on Windows is the quickest sanity check: you should see a USB audio device with one microphone input.
+- **Phone records from its own mic**: in the recorder app pick "USB" as input source; some apps ignore USB mics, try another recorder. Also try unplugging/replugging while the app is open.
+- **Crackling / gaps**: the phone is not draining fast enough (other USB traffic) - or the board is browning out on a weak OTG port. Try a different cable/adapter.
+- **Host is a Mac**: enable `CONFIG_UAC_SUPPORT_MACOS=y` in `sdkconfig.defaults` and rebuild (this can break Windows hosts).
+- **Windows host**: known to work with the default settings; the device appears under "Sound > Recording" as "ESP32-S3 Mic".
+
+## Not done yet (next steps)
+
+- On-device MP3 decoding (minimp3) - for now convert with `prep_audio.sh`.
+- Uploading new audio over Wi-Fi or USB instead of rebuilding.
+- Auto-advance through the playlist instead of looping one track.
+- Status LED (WS2812 on GPIO48 on many S3 boards).
