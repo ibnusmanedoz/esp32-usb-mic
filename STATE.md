@@ -11,9 +11,10 @@ Repo: github.com/ibnusmanedoz/esp32-usb-mic (public). Branch `backup-i2s-mic` = 
 5. `bash tools/flash.sh` -> `nrflash write --chip esp32s3 --offset 0x0 firmware/esp32-usb-mic.bin --verify` over OTG.
 
 ## Status
-v0.4 (2026-12-16), commit 0e83add, CI run 49800466407 green; merged image 8,323,072 B (ends at 0x7F0000).
+v0.4 (2026-12-16), commit 8bafb5f, CI run 49803442341 green; merged image 8,323,072 B (ends at 0x7F0000).
 - v0.3 worked end-to-end: flashed, phone saw 303A:8000 "KashMoni / ESP32-S3 Mic" (if1 IN ep82), user recorded and played back the audio. BOOT short=next, hold=pause/resume.
-- v0.4 (not yet flashed/tested on the board): on-device MP3 playback via vendored minimp3 (main/minimp3.h + minimp3.c, CC0, MINIMP3_ONLY_MP3). Scan accepts .mp3; mp3 stream decoded frame-by-frame into the same 10 ms chunks, stereo downmixed, rate must equal CONFIG_UAC_SAMPLE_RATE (48 kHz), loops at EOF. mp3_stream_t (~16 KB) + chunk are malloc'd in player_task.
+- v0.4: fixed 2026-12-16 — player_task stack 4 KB -> 24 KB (minimp3 mp3dec_decode_frame has a ~16 KB mp3dec_scratch_t local; the overflow wedged the app BEFORE tinyusb init, so the board stayed 303A:1001 and no UAC device appeared — that was the whole 'did not work' bug). Flashed + replugged: board now enumerates 303A:8000 KashMoni / ESP32-S3 Mic (if0 audio control, if1 audio streaming IN ep82). Audio quality not yet confirmed by listening.
+- On-device MP3 playback via vendored minimp3 (main/minimp3.h + minimp3.c, CC0, MINIMP3_ONLY_MP3). Scan accepts .mp3; mp3 stream decoded frame-by-frame into the same 10 ms chunks, stereo downmixed, rate must equal CONFIG_UAC_SAMPLE_RATE (48 kHz), loops at EOF. mp3_stream_t (~16 KB) + chunk are malloc'd in player_task.
 - Partition storage grown 0x3E0000 -> 0x5E0000 (~6.16 MB raw, **5,617,129 B usable** measured with spiffsgen).
 - main/audio: 00_college_conversation.mp3 (16 min 25 s student conversation, 48 kHz mono 40 kbps, 4,923,837 B), 01_hello.wav (trimmed to 5 s, 480,078 B), README.txt. 02_track2.wav removed to make room.
 
@@ -27,9 +28,10 @@ v0.4 (2026-12-16), commit 0e83add, CI run 49800466407 green; merged image 8,323,
 - Writing the 8.3 MB merged image over OTG takes several minutes.
 
 ## Known problems / open questions
-- v0.4 untested: minimp3 decode speed vs realtime at the S3 clock (underruns would sound as gaps) and heap headroom (~16 KB) are unverified.
+- v0.4: decode speed vs realtime and SPIFFS read speed still unverified by listening (underruns would sound as gaps).
 - SPIFFS fread speed for a 4.9 MB file not measured.
 
 ## Next steps
-- Flash v0.4, unplug/replug, record on the phone and check the 16-min mp3 plays cleanly start to finish (and 01_hello.wav still plays after a BOOT press).
+- Record on the phone and check the 16-min mp3 plays cleanly start to finish (and 01_hello.wav still plays after a BOOT press).
+- If the MP3 path underruns: lower MP3 bitrate/decode cost or pre-buffer more in the FIFO.
 - Later: audio upload over Wi-Fi/USB, auto-advance playlist, status LED (GPIO48).
