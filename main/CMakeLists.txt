@@ -1,6 +1,6 @@
 idf_component_register(SRCS "main.c"
                        INCLUDE_DIRS "."
-                       REQUIRES spiffs)
+                       REQUIRES spiffs esp_driver_gpio)
 
 # Pack main/audio/*.wav into the "storage" SPIFFS partition and flash it
 # together with the app (idf.py flash).
