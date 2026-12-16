@@ -575,7 +575,7 @@ void app_main(void)
         s_playing = true;
     }
 
-    xTaskCreate(player_task, "player", 4096, NULL, 5, NULL);
+    xTaskCreate(player_task, "player", 24576, NULL, 5, NULL);   /* minimp3 puts ~16 KB scratch on the stack */
     xTaskCreate(button_task, "button", 3072, NULL, 3, NULL);
     xTaskCreate(console_task, "console", 4096, NULL, 2, NULL);
 
