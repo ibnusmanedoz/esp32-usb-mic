@@ -15,7 +15,10 @@ v0.3 (2026-12-16): IDF 5.4, usb_device_uac 1.3.2, storage.bin merged at 0x210000
 - First flash (6,225,920 B via nrflash, MD5 OK) did NOT boot: serial log shows bootloader OK + partition table right, then "Segment 0 0x3fce2810-0x3fce3da0 invalid: overlaps bootloader stack / Factory app partition is not bootable" and a reset loop.
 - Root cause found 2026-12-16: CI ran `idf.py merge-bin -o esp32-usb-mic.bin` in build/, i.e. the output name was the SAME as the app input build/esp32-usb-mic.bin. esptool merged into the file it was still reading, so the image contained the bootloader at 0x10000 (and ptable at 0x18000) instead of the app - the app was never in the merged bin. Firmware code was fine.
 - Fix: workflow (commit 8c6d69f) now `idf.py merge-bin -o esp32-usb-mic-merged.bin`, uploads that, and asserts app != bootloader at 0x10000 before uploading. get_firmware.sh also rejects a merged image whose 0x10000 slot is a bootloader copy.
-- Waiting for the fixed CI build, then re-flash. Not yet confirmed working as a USB mic on the phone. Clips: 01_hello.wav (10.1 s), 02_track2.wav (5.9 s).
+- **WORKING 2026-12-16**: fixed CI build (run 49796431051) flashed via nrflash from the phone (6,225,920 B, MD5 8acfbbb2199dc0594dff2dcd8b201d0c). After replugging the board it enumerates as VID:PID 303A:8000, manufacturer "KashMoni", product "ESP32-S3 Mic", 2 interfaces: if0 audio/01 (control), if1 audio/01+02 with ep82 (streaming IN = mic). `tools/usb_info.sh` reports "Audio class interface present".
+- nrflash's post-flash reset does NOT work on this board (it stays in ROM download mode, 303A:1001); just unplug/replug the cable without holding BOOT.
+- Still to test on the phone: record with a voice recorder / USB Audio Recorder app and confirm the WAV plays as mic input; BOOT short press = next clip, hold = pause/resume.
+- Clips: 01_hello.wav (10.1 s), 02_track2.wav (5.9 s).
 
 ## Facts / gotchas
 - main needs `REQUIRES spiffs esp_driver_gpio` (IDF >=5.3 split driver components).
