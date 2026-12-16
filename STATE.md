@@ -38,6 +38,13 @@ v0.5 + Android app (2026-12-16), commit 7e87f94; CI green: build-firmware 498220
 - Board 1 still on older firmware 7e87f94 (serial 12345678) — reflash for a unique serial.
 - After every nrflash write the board stays in ROM loader (303A:1001); replug needed. nrflash's own reboot doesn't take.
 
+## Android app v1.2? -> v1.1 pair-two-phones (2026-12-16, commit 72493c3, CI green)
+- Same APK on every phone. New files PcmPlayer.kt (PCM16 AudioTrack player, USAGE/USB routing, scheduled start, partial wakelock) and Sync.kt (SyncHost/SyncGuest: TCP 47892 JSON lines + raw "load" bytes, UDP 47893 discovery beacons, 4-digit pair code, ping/pong clock offset, seek/pause/stop/sync ~350 ms).
+- MainActivity: role pick Solo/Host/Guest (persisted in prefs "role"); host shows code + IP, sends track to guest, guest reports loaded then follows seek/sync; guest taps on play/seek are refused with a toast. Pairing UI block in activity_main.xml (llHost/llGuest/tvHostCode/tvPairInfo/etHost/etCode/btnFindHost/...).
+- Manifest: added INTERNET, ACCESS_NETWORK_STATE, ACCESS_WIFI_STATE, CHANGE_WIFI_MULTICAST_STATE, WAKE_LOCK. versionCode 2 / versionName 1.1.
+- APK: ~/storage/downloads/KashMoniMic-1.1.apk (artifact from run 49844901475, also dist/app-release.apk).
+- NOT yet tested on two phones. Library (recordings) playback in host mode goes through the same synced path; guest library/list buttons refused.
+
 ## Known problems / open questions
 - v0.5 FLASHED 2026-12-16 (14.6 MB written via nrflash, verify timed out, replug booted it): 303A:8000 "ESP32-S3 Mic" / KashMoni, 3 audio interfaces (if0 mic, if1 speaker, if2). User confirmed headphone icon + app work end-to-end.
 - Flash leaves the board in download mode; unplug/replug after. Could add auto-reset to flash.sh.
