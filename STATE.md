@@ -33,6 +33,11 @@ v0.5 + Android app (2026-12-16), commit 7e87f94; CI green: build-firmware 498220
 
 - Verified 2026-12-16: board flashed with 3f7827e enumerates as 303A:8000 serial '288485885434' (MAC-derived) — unique serial works. Note board #1 (older 7e87f94 firmware) still reports '12345678'; reflash it if you want distinct serials on all boards.
 
+## Boards flashed (firmware 3f7827e, 2026-12-16)
+- 288485885434, C49E7E12B424, C49E7E14AF20, C49E7E12CA00 — verified 303A:8000 mic running, each serial = chip MAC hex.
+- Board 1 still on older firmware 7e87f94 (serial 12345678) — reflash for a unique serial.
+- After every nrflash write the board stays in ROM loader (303A:1001); replug needed. nrflash's own reboot doesn't take.
+
 ## Known problems / open questions
 - v0.5 FLASHED 2026-12-16 (14.6 MB written via nrflash, verify timed out, replug booted it): 303A:8000 "ESP32-S3 Mic" / KashMoni, 3 audio interfaces (if0 mic, if1 speaker, if2). User confirmed headphone icon + app work end-to-end.
 - Flash leaves the board in download mode; unplug/replug after. Could add auto-reset to flash.sh.
