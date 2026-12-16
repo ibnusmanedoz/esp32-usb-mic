@@ -38,7 +38,7 @@ v0.5 + Android app (2026-12-16), commit 7e87f94; CI green: build-firmware 498220
 - Board 1 still on older firmware 7e87f94 (serial 12345678) — reflash for a unique serial.
 - After every nrflash write the board stays in ROM loader (303A:1001); replug needed. nrflash's own reboot doesn't take.
 
-## Android app v1.2? -> v1.1 pair-two-phones (2026-12-16, commit 72493c3, CI green)
+## Android app v1.1 pair-two-phones (2026-12-16, commit 72493c3, CI green)
 - Same APK on every phone. New files PcmPlayer.kt (PCM16 AudioTrack player, USAGE/USB routing, scheduled start, partial wakelock) and Sync.kt (SyncHost/SyncGuest: TCP 47892 JSON lines + raw "load" bytes, UDP 47893 discovery beacons, 4-digit pair code, ping/pong clock offset, seek/pause/stop/sync ~350 ms).
 - MainActivity: role pick Solo/Host/Guest (persisted in prefs "role"); host shows code + IP, sends track to guest, guest reports loaded then follows seek/sync; guest taps on play/seek are refused with a toast. Pairing UI block in activity_main.xml (llHost/llGuest/tvHostCode/tvPairInfo/etHost/etCode/btnFindHost/...).
 - Manifest: added INTERNET, ACCESS_NETWORK_STATE, ACCESS_WIFI_STATE, CHANGE_WIFI_MULTICAST_STATE, WAKE_LOCK. versionCode 2 / versionName 1.1.
