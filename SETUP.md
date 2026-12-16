@@ -57,6 +57,12 @@ esptool.py --chip esp32s3 write_flash 0x0 firmware/esp32-usb-mic.bin
 Audio lives in `main/audio/` inside the firmware. Add/replace files, push, wait for the
 green `build-firmware` run, then `get_firmware.sh` + `flash.sh` again. Details in README.md.
 
+## Telling boards apart
+
+Board identity is the USB serial string, derived from each chip's factory MAC
+(e.g. `A0B1C2D3E4F0`), so every board flashed with this firmware is unique and the
+phone/USB list shows them separately. It is fixed per chip: reflashing keeps it.
+
 ## Where things are
 
 - `firmware/esp32-usb-mic.bin` — merged image (downloaded, not in git).

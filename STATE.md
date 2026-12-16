@@ -27,6 +27,10 @@ v0.5 + Android app (2026-12-16), commit 7e87f94; CI green: build-firmware 498220
 - main needs `REQUIRES spiffs esp_driver_gpio`. Console (UART): list/next/prev/play N/pause/resume/status.
 - Writing the 8.3 MB merged image over OTG takes several minutes.
 
+## Unique board serial (2026-12-16)
+- Each board now reports a serial from its MAC (`esp_read_mac`, WiFi STA MAC, 12 hex chars) instead of "12345678".
+- Done by vendoring the registry component at `components/usb_device_uac/` (copy of espressif/usb_device_uac 1.3.2) with a runtime serial in `tusb/usb_descriptors.c` (index 3 -> serial_str()), and `override_path: "../components/usb_device_uac"` in main/idf_component.yml. Only that one file differs from the registry version.
+
 ## Known problems / open questions
 - v0.5 FLASHED 2026-12-16 (14.6 MB written via nrflash, verify timed out, replug booted it): 303A:8000 "ESP32-S3 Mic" / KashMoni, 3 audio interfaces (if0 mic, if1 speaker, if2). User confirmed headphone icon + app work end-to-end.
 - Flash leaves the board in download mode; unplug/replug after. Could add auto-reset to flash.sh.
