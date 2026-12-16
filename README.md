@@ -2,7 +2,7 @@
 
 ESP32-S3 firmware that turns the board into a **USB microphone** (USB Audio Class device, mic only) and streams WAV files from flash into it. Plug the board into a phone (or PC), start recording on the phone, and the phone records the WAV as if it were live microphone audio.
 
-Built on ESP-IDF with Espressif's `usb_device_uac` component (TinyUSB). Tested design; see "Status" at the bottom for what has / has not been run on hardware yet.
+Built on ESP-IDF with Espressif's `usb_device_uac` component (TinyUSB). The whole loop (edit audio -> cloud build -> flash from the phone) runs without a PC; see "Build in the cloud" and "Flash from the phone".
 
 ## How it works
 
@@ -44,20 +44,28 @@ Capacity in the default 8 MB partition layout (3.9 MB storage):
 
 On a 16 MB module, grow `storage` to `0xBE0000` in `partitions.csv` (12 MB) and set `CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y` in `sdkconfig.defaults` -> ~2 min at 48 kHz or ~6 min at 16 kHz. Check your module: `idf.py flash` prints "Detected flash size" (or run `esptool.py flash_id`).
 
-## Build and flash (PC with ESP-IDF v5.3+; v5.5 recommended)
+## Build in the cloud (no PC needed)
+
+The repo `github.com/ibnusmanedoz/esp32-usb-mic` has a GitHub Actions workflow (`.github/workflows/build.yml`) that runs `idf.py build` in the `espressif/idf:release-v5.4` container and uploads the merged image `esp32-usb-mic.bin` (bootloader + partition table + app + SPIFFS audio at offset 0) as the artifact `esp32-usb-mic`. Every push to `main` starts a build (~5 min).
+
+On the phone, in Termux:
 
 ```bash
-# one-time
-. $IDF_PATH/export.sh          # Windows: %IDF_PATH%\export.bat
-
-idf.py set-target esp32s3
-idf.py build
-idf.py -p /dev/ttyUSB0 flash monitor     # Windows: -p COM5
+bash tools/get_firmware.sh     # pulls the newest artifact -> firmware/esp32-usb-mic.bin
 ```
 
-Connect to the **UART port** of the board for flashing/monitor. `idf.py flash` also writes the SPIFFS image with your WAVs.
+On a PC with ESP-IDF v5.3+ you can of course still build locally: `idf.py set-target esp32s3 && idf.py build`.
 
-First build downloads `espressif/usb_device_uac` and `espressif/tinyusb` from the component registry (needs internet).
+## Flash from the phone (Termux, no root, no PC)
+
+```bash
+pkg install -y libusb termux-api && pip install nrflash   # one-time
+bash tools/flash.sh                                       # nrflash write 0x0 firmware.bin --verify
+```
+
+`tools/flash.sh` uses [nrflash](https://github.com/7wp81x/Termux-ESP-Flasher), which talks to the chip's USB-Serial-JTAG peripheral directly over the USB file descriptor that `termux-usb` hands out. Needs the **Termux:API** app (F-Droid). Plug the board's **native USB port** into the phone through OTG; a "Allow Termux to access USB device?" dialog pops up - tap OK. If it cannot enter download mode, hold BOOT while plugging in, then run the command again.
+
+PC alternative: `idf.py -p /dev/ttyUSB0 flash monitor` on the **UART port**, or `esptool.py --chip esp32s3 write_flash 0x0 firmware/esp32-usb-mic.bin`.
 
 ## Using it
 

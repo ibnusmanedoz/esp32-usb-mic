@@ -1,26 +1,30 @@
 # esp32-usb-mic
 
-What: ESP32-S3 firmware that enumerates as a **USB Audio Class microphone (mic only)** and plays WAV files from flash into the USB capture stream, so a phone records the file as "live mic" audio.
-Stack: ESP-IDF (v5.5.x recommended, >= 5.3), `espressif/usb_device_uac` ^1.3.2 (TinyUSB), built-in `spiffs`. Path: `~/KashMoniProjects/esp32-usb-mic`.
+What: ESP32-S3 firmware that enumerates as a **USB Audio Class microphone (mic only)** and plays WAV files from flash into the USB capture stream, so an Android phone records the file as "live mic" audio.
+Repo: github.com/ibnusmanedoz/esp32-usb-mic (public). Branch `backup-i2s-mic` = old I2S INMP441 mic version (never flashed), kept for reference.
 
-## Build / run (on a PC with ESP-IDF)
-`idf.py set-target esp32s3 && idf.py build && idf.py -p <UART port> flash monitor`
-Audio: 48 kHz mono 16-bit PCM `.wav` in `main/audio/` (`tools/prep_audio.sh x.mp3` converts, needs ffmpeg).
-`spiffs_create_partition_image(storage audio FLASH_IN_PROJECT)` packs + flashes it with the app.
-Controls: BOOT (GPIO0) short = next track, long = pause/resume; UART console: list/next/prev/play N/pause/resume/status.
-Layout: `partitions.csv` is 8 MB safe (factory 2 MB @0x10000, storage 0x3E0000 @0x210000, ~40 s @48 kHz). 16 MB modules: storage -> 0xBE0000 + `CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y`.
-Config (`sdkconfig.defaults`): mic only (SPEAKER=0, MIC=1), 48000 Hz, 10 ms interval, FREERTOS_HZ=1000, product "ESP32-S3 Mic", VID:PID 303A:8000.
+## Flow (no PC needed)
+1. `tools/prep_audio.sh song.mp3` -> 48 kHz mono 16-bit WAV in `main/audio/`.
+2. `git push` -> GitHub Actions `.github/workflows/build.yml` (espressif/idf:release-v5.4) builds ~5 min, uploads merged image `esp32-usb-mic.bin` (bootloader + part table + app + SPIFFS storage @0x0, ~6.2 MB).
+3. `bash tools/get_firmware.sh` -> `firmware/esp32-usb-mic.bin` (needs $GITHUB_TOKEN).
+4. `bash tools/flash.sh` -> `nrflash write --chip esp32s3 --offset 0x0 ... --verify` over OTG; one-time setup `pkg install libusb termux-api && pip install nrflash`.
+   nrflash v1.2.0 (github.com/7wp81x/Termux-ESP-Flasher) talks USB-Serial-JTAG via termux-usb, no root.
 
 ## Status
-v0.1 (2026-12-16): all files written. **Not yet built with ESP-IDF, not flashed** - only `clang -fsyntax-only` checked against stub headers. Test clips in `main/audio`: 01_hello.wav (10.1 s TTS), 02_track2.wav (5.9 s TTS).
+v0.2 (2026-12-16): **CI build green** (run 49789823836, commit e5623db): IDF 5.4, usb_device_uac 1.3.2, storage.bin merged at 0x210000. Firmware downloaded to `firmware/esp32-usb-mic.bin` (6,225,920 B). **Not yet flashed / tested on hardware.** Test clips: 01_hello.wav (10.1 s TTS), 02_track2.wav (5.9 s TTS).
+
+## Facts / gotchas
+- main needs `REQUIRES spiffs esp_driver_gpio` (IDF >=5.3 split driver components).
+- Repo token can push commits but NOT workflow files via git (no `workflow` scope); edit `.github/workflows/build.yml` through the GitHub contents API or the web UI.
+- Board has 2 USB-C ports: native USB = the mic; the other is a USB-UART bridge.
+- Layout 8 MB: factory 2 MB @0x10000, storage 0x3E0000 @0x210000 (~40 s @48 kHz). 16 MB modules: storage -> 0xBE0000 + `CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y`.
+- If the module is really 4 MB flash the 6.2 MB image will fail to flash -> need smaller storage + 4MB flash setting.
+- Controls: BOOT (GPIO0) short = next track, hold = pause/resume; UART console: list/next/prev/play N/pause/resume/status.
 
 ## Known problems / open questions
-- Board has 2x USB-C: user must use the native-USB port (other is a USB-UART bridge, for the serial monitor).
-- Phone model/OS unconfirmed (Android assumed; iPhone needs 15+/USB-C or a camera adapter).
-- `usb_device_uac` v1.3.x speaks UAC2; very old Android kernels may not enumerate it.
-- No CI: Termux can't run the ESP-IDF xtensa toolchain, so the build must happen on a PC or in GitHub Actions.
-- Flash size of the user's modules unknown (assumed 8 MB safe layout).
+- Unconfirmed: Android phone enumeration (UAC2 vs very old kernels), recording app picking the USB mic, flash size of the module.
+- 6.2 MB flash over OTG may take a couple of minutes.
 
 ## Next steps
-- Optional: GitHub Actions workflow (espressif/esp-idf action) to build the .bin in the cloud.
-- Later: on-device MP3 (minimp3), audio upload over Wi-Fi/USB, status LED (GPIO48 likely), auto-advance playlist.
+- Flash + test on the phone, record a clip, confirm Android's recorder sees "ESP32-S3 Mic".
+- Later: on-device MP3, audio upload over Wi-Fi/USB, auto-advance playlist, status LED (GPIO48).
