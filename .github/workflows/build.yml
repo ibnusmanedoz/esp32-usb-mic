@@ -14,13 +14,27 @@ jobs:
 
       - name: Build firmware
         run: |
+          set -e
           . /opt/esp/idf/export.sh
           idf.py set-target esp32s3
           idf.py build
-          idf.py merge-bin -o esp32-usb-mic.bin
           ls -l build/esp32-usb-mic.bin
+          # The merged image MUST NOT be called esp32-usb-mic.bin: that is the app
+          # binary's own name in build/, and esptool merge_bin would then overwrite
+          # the app while reading it (which put the bootloader at 0x10000).
+          idf.py merge-bin -o esp32-usb-mic-merged.bin
+          ls -l build/esp32-usb-mic-merged.bin
+          python3 - <<'PY'
+          import struct, pathlib
+          b = pathlib.Path('build/esp32-usb-mic-merged.bin').read_bytes()
+          assert b[0] == 0xE9 and b[0x10000] == 0xE9, 'missing image at 0x0 or 0x10000'
+          entry = struct.unpack('<I', b[0x10004:0x10008])[0]
+          assert b[0:0x40] != b[0x10000:0x10040], 'app slot is a copy of the bootloader'
+          assert 0x40300000 <= entry < 0x40400000, 'bad app entry ' + hex(entry)
+          print('merged image OK: app entry', hex(entry), 'size', hex(len(b)))
+          PY
 
       - uses: actions/upload-artifact@v4
         with:
           name: esp32-usb-mic
-          path: build/esp32-usb-mic.bin
+          path: build/esp32-usb-mic-merged.bin
