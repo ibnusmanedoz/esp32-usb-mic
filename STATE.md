@@ -1,40 +1,35 @@
 # esp32-usb-mic
 
-What: ESP32-S3 firmware that enumerates as a **USB Audio Class microphone (mic only)** and plays WAV files from flash into the USB capture stream, so an Android phone records the file as "live mic" audio.
-Repo: github.com/ibnusmanedoz/esp32-usb-mic (public). Branch `backup-i2s-mic` = old I2S INMP441 mic version (never flashed), kept for reference.
+ESP32-S3 firmware that enumerates as a **USB Audio Class microphone (mic only)** and streams WAV/MP3 files from flash into the USB capture stream, so an Android phone records the file as "live mic" audio.
+Repo: github.com/ibnusmanedoz/esp32-usb-mic (public). Branch `backup-i2s-mic` = old I2S INMP441 version (never flashed).
 
 ## Flow (no PC needed)
-1. `tools/prep_audio.sh song.mp3` -> 48 kHz mono 16-bit WAV in `main/audio/`.
-2. `git push` -> GitHub Actions `.github/workflows/build.yml` (espressif/idf:release-v5.4) builds ~5 min, uploads merged image `esp32-usb-mic.bin` (bootloader + part table + app + SPIFFS storage @0x0, ~6.2 MB).
-3. `bash tools/get_firmware.sh` -> `firmware/esp32-usb-mic.bin` (needs $GITHUB_TOKEN).
-4. `bash tools/flash.sh` -> `nrflash write --chip esp32s3 --offset 0x0 ... --verify` over OTG; one-time setup `pkg install libusb termux-api && pip install nrflash`.
-   nrflash v1.2.0 (github.com/7wp81x/Termux-ESP-Flasher) talks USB-Serial-JTAG via termux-usb, no root.
+1. `tools/prep_audio.sh file.mp3` -> 48 kHz mono 16-bit WAV; `tools/prep_audio.sh -m 40k file.mp3` -> 48 kHz mono MP3 (5 kB/s).
+2. `bash tools/audio_check.sh` -> packs main/audio with spiffsgen (tools/local/spiffsgen.py) to confirm it fits (cap ~5.6 MB).
+3. `git push` -> GitHub Actions `.github/workflows/build.yml` (espressif/idf:release-v5.4) builds ~4 min, uploads merged `esp32-usb-mic-merged.bin` (bootloader+ptable+app+SPIFFS @0x0).
+4. `bash tools/get_firmware.sh` -> `firmware/esp32-usb-mic.bin` (needs $GITHUB_TOKEN).
+5. `bash tools/flash.sh` -> `nrflash write --chip esp32s3 --offset 0x0 firmware/esp32-usb-mic.bin --verify` over OTG.
 
 ## Status
-v0.3 (2026-12-16): IDF 5.4, usb_device_uac 1.3.2, storage.bin merged at 0x210000.
-- First flash (6,225,920 B via nrflash, MD5 OK) did NOT boot: serial log shows bootloader OK + partition table right, then "Segment 0 0x3fce2810-0x3fce3da0 invalid: overlaps bootloader stack / Factory app partition is not bootable" and a reset loop.
-- Root cause found 2026-12-16: CI ran `idf.py merge-bin -o esp32-usb-mic.bin` in build/, i.e. the output name was the SAME as the app input build/esp32-usb-mic.bin. esptool merged into the file it was still reading, so the image contained the bootloader at 0x10000 (and ptable at 0x18000) instead of the app - the app was never in the merged bin. Firmware code was fine.
-- Fix: workflow (commit 8c6d69f) now `idf.py merge-bin -o esp32-usb-mic-merged.bin`, uploads that, and asserts app != bootloader at 0x10000 before uploading. get_firmware.sh also rejects a merged image whose 0x10000 slot is a bootloader copy.
-- **WORKING 2026-12-16**: fixed CI build (run 49796431051) flashed via nrflash from the phone (6,225,920 B, MD5 8acfbbb2199dc0594dff2dcd8b201d0c). After replugging the board it enumerates as VID:PID 303A:8000, manufacturer "KashMoni", product "ESP32-S3 Mic", 2 interfaces: if0 audio/01 (control), if1 audio/01+02 with ep82 (streaming IN = mic). `tools/usb_info.sh` reports "Audio class interface present".
-- nrflash's post-flash reset does NOT work on this board (it stays in ROM download mode, 303A:1001); just unplug/replug the cable without holding BOOT.
-- Still to test on the phone: record with a voice recorder / USB Audio Recorder app and confirm the WAV plays as mic input; BOOT short press = next clip, hold = pause/resume.
-- Clips: 01_hello.wav (10.1 s), 02_track2.wav (5.9 s).
+v0.4 (2026-12-16), commit 0e83add, CI run 49800466407 green; merged image 8,323,072 B (ends at 0x7F0000).
+- v0.3 worked end-to-end: flashed, phone saw 303A:8000 "KashMoni / ESP32-S3 Mic" (if1 IN ep82), user recorded and played back the audio. BOOT short=next, hold=pause/resume.
+- v0.4 (not yet flashed/tested on the board): on-device MP3 playback via vendored minimp3 (main/minimp3.h + minimp3.c, CC0, MINIMP3_ONLY_MP3). Scan accepts .mp3; mp3 stream decoded frame-by-frame into the same 10 ms chunks, stereo downmixed, rate must equal CONFIG_UAC_SAMPLE_RATE (48 kHz), loops at EOF. mp3_stream_t (~16 KB) + chunk are malloc'd in player_task.
+- Partition storage grown 0x3E0000 -> 0x5E0000 (~6.16 MB raw, **5,617,129 B usable** measured with spiffsgen).
+- main/audio: 00_college_conversation.mp3 (16 min 25 s student conversation, 48 kHz mono 40 kbps, 4,923,837 B), 01_hello.wav (trimmed to 5 s, 480,078 B), README.txt. 02_track2.wav removed to make room.
 
 ## Facts / gotchas
-- main needs `REQUIRES spiffs esp_driver_gpio` (IDF >=5.3 split driver components).
-- Repo token can push commits but NOT workflow files via git (no `workflow` scope); edit `.github/workflows/build.yml` through the GitHub contents API or the web UI (needs a fine-grained token with Workflows permission).
-- NEVER name the merge-bin output like the app (esp32-usb-mic.bin): esptool truncates it and the result has the bootloader at 0x10000 -> unbootable.
-- serial_log.sh reads the ROM-mode CDC (303A:1001); the app's own USB-Serial-JTAG log needs the app running.
-- Board has 2 USB-C ports: native USB = the mic; the other is a USB-UART bridge (WCH CH343, 1A86:55D3 -> "Resource busy", nrflash can't use it).
-- Flashing: nrflash's soft reset fails when the app is running (device shows 303A:4001). Put the chip in ROM download mode by hand: unplug, hold BOOT, plug in, hold ~1 s, release -> 303A:1001, then `bash tools/flash.sh`.
-- Layout 8 MB: factory 2 MB @0x10000, storage 0x3E0000 @0x210000 (~40 s @48 kHz). 16 MB modules: storage -> 0xBE0000 + `CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y`.
-- If the module is really 4 MB flash the 6.2 MB image will fail to flash -> need smaller storage + 4MB flash setting.
-- Controls: BOOT (GPIO0) short = next track, hold = pause/resume; UART console: list/next/prev/play N/pause/resume/status.
+- SPIFFS usable is only ~91% of the partition; `tools/audio_check.sh` is the fast local check (reproduced the CI SpiffsFullError locally).
+- NEVER name the merge-bin output like the app (esp32-usb-mic.bin): esptool truncates it -> bootloader at 0x10000 -> unbootable. Workflow asserts app != bootloader at 0x10000.
+- Token can push commits but NOT workflow files (no `workflow` scope); edit `.github/workflows/build.yml` via the GitHub contents API.
+- Board has 2 USB-C ports: native USB = the mic (303A:8000); the other is a WCH CH343 UART (1A86:55D3), wrong port. Download mode = unplug, hold BOOT, plug in -> 303A:1001. nrflash's post-flash reset does not work -> unplug/replug without BOOT.
+- 8 MB layout: nvs@0x9000, phy_init@0xd000, factory 2 MB @0x10000, storage @0x210000 len 0x5E0000. 16 MB module: storage -> 0xBE0000 + CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y.
+- main needs `REQUIRES spiffs esp_driver_gpio`. Console (UART): list/next/prev/play N/pause/resume/status.
+- Writing the 8.3 MB merged image over OTG takes several minutes.
 
 ## Known problems / open questions
-- Unconfirmed: Android phone enumeration (UAC2 vs very old kernels), recording app picking the USB mic, flash size of the module.
-- 6.2 MB flash over OTG may take a couple of minutes.
+- v0.4 untested: minimp3 decode speed vs realtime at the S3 clock (underruns would sound as gaps) and heap headroom (~16 KB) are unverified.
+- SPIFFS fread speed for a 4.9 MB file not measured.
 
 ## Next steps
-- Flash + test on the phone, record a clip, confirm Android's recorder sees "ESP32-S3 Mic".
-- Later: on-device MP3, audio upload over Wi-Fi/USB, auto-advance playlist, status LED (GPIO48).
+- Flash v0.4, unplug/replug, record on the phone and check the 16-min mp3 plays cleanly start to finish (and 01_hello.wav still plays after a BOOT press).
+- Later: audio upload over Wi-Fi/USB, auto-advance playlist, status LED (GPIO48).
