@@ -12,11 +12,12 @@ def props = new Properties()
 def propsFile = rootProject.file("signing.properties")
 if (propsFile.exists()) propsFile.withInputStream { props.load(it) }
 
-def ksPass = System.getenv("KEYSTORE_PASSWORD") ?: props.getProperty("storePassword", "")
-def keyAlias = System.getenv("KEY_ALIAS") ?: props.getProperty("keyAlias", "kashmoni")
-def keyPass = System.getenv("KEY_PASSWORD") ?: props.getProperty("keyPassword", ksPass)
+// Empty env vars (unset repo secrets) must fall through to the properties file.
+def ksPass = System.getenv("KEYSTORE_PASSWORD")?.trim() ? System.getenv("KEYSTORE_PASSWORD") : props.getProperty("storePassword", "")
+def aliasName = System.getenv("KEY_ALIAS")?.trim() ? System.getenv("KEY_ALIAS") : props.getProperty("keyAlias", "kashmoni")
+def keyPass = System.getenv("KEY_PASSWORD")?.trim() ? System.getenv("KEY_PASSWORD") : props.getProperty("keyPassword", ksPass)
 def ksFile = rootProject.file("signing.jks")
-def hasSigning = ksB64 || ksFile.exists()
+def hasSigning = (ksB64?.trim() ? true : false) || ksFile.exists()
 
 android {
     namespace 'com.kashmoni.mic'
@@ -35,7 +36,7 @@ android {
             stable {
                 storeFile ksFile
                 storePassword ksPass
-                keyAlias keyAlias
+                keyAlias aliasName
                 keyPassword keyPass
             }
         }
